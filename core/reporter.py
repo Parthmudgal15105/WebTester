@@ -383,6 +383,9 @@ def _serialize_discovered_targets(discovered_targets):
             data = dict(target)
             data["evidence"] = redact_evidence(data.get("evidence", ""), max_length=500)
         serialized.append(data)
+        
+    confidence_order = {"High": 0, "Medium": 1, "Low": 2}
+    serialized.sort(key=lambda t: confidence_order.get(t.get("confidence", "Medium"), 99))
     return serialized
 
 
