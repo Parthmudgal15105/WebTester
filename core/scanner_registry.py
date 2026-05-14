@@ -328,6 +328,34 @@ DEFAULT_SCAN_PROFILES: Dict[str, List[str]] = {
         "jwt",
     ],
     "aggressive": [
+        "headers",
+        "cookies",
+        "https",
+        "content_type",
+        "clickjacking",
+        "http_put_detection",
+        "backend_discovery",
+        "security_txt",
+        "exposed_files",
+        "frontend_code",
+        "js_secrets",
+        "sourcemaps",
+        "wordpress",
+        "wordpress_backup_plugins",
+        "backup_exposure",
+        "grafana_exposure",
+        "spring_cloud_config_exposure",
+        "legacy_framework_exposure",
+        "nginx_legacy_source_disclosure",
+        "wordpress_content_injection",
+        "pretalx_file_read",
+        "telerik_report_server_exposure",
+        "cors",
+        "methods",
+        "open_redirect",
+        "host_header",
+        "error_leakage",
+        "jwt",
         "directory_traversal",
         "crlf",
         "injection",
@@ -395,9 +423,13 @@ def resolve_active_scanners(
     profile_scanners = profiles.get(profile, profiles["standard"])
 
     if requested == "all":
-        selected = _canonicalize_all(profile_scanners)
+        # If the user explicitly asks for all scanners, run everything in the registry
+        selected = _canonicalize_all(list(SCANNER_METADATA.keys()))
     else:
         selected = _canonicalize_all(_split_csv(requested))
+        # If they didn't specify 'all' but provided a custom list, we use that list.
+        # If the requested list was empty (which shouldn't happen with the default='all'),
+        # we would fall back to the profile scanners.
 
     if include_codebase and "frontend_code" not in selected:
         selected.append("frontend_code")
