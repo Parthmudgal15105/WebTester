@@ -24,22 +24,32 @@ def scan_cors(client, base_url):
     if acao == "*":
         findings.append(Finding(
             title="Wildcard CORS allowed",
-            severity="Medium", category="CORS",
-            description="Access-Control-Allow-Origin is set to wildcard (*).",
-            evidence=f"ACAO: {acao}",
-            recommendation="Restrict CORS to trusted origins only.",
-            url=base_url, cwe_id="CWE-942",
+            severity="Medium",
+            confidence="High",
+            status="confirmed",
+            category="CORS",
+            description="Access-Control-Allow-Origin is set to wildcard (*), allowing any origin to read the response.",
+            evidence=f"Access-Control-Allow-Origin: {acao}\nURL: {base_url}",
+            recommendation="Restrict CORS to a specific allowlist of trusted origins.",
+            url=base_url,
+            cwe_id="CWE-942",
             owasp_category="A05:2021 Security Misconfiguration",
+            false_positive_risk="Low",
         ))
 
     if acao == evil_origin:
         findings.append(Finding(
             title="Arbitrary origin reflected in CORS",
-            severity="High", category="CORS",
-            description="Application reflects arbitrary Origin values in ACAO.",
-            evidence=f"Origin sent: {evil_origin}, ACAO: {acao}",
-            recommendation="Use a strict allowlist of trusted origins.",
-            url=base_url, cwe_id="CWE-942",
+            severity="High",
+            confidence="High",
+            status="confirmed",
+            category="CORS",
+            description="The application reflects arbitrary Origin values in Access-Control-Allow-Origin. Any attacker domain can read authenticated responses.",
+            evidence=f"Origin sent: {evil_origin}\nAccess-Control-Allow-Origin received: {acao}\nURL: {base_url}",
+            recommendation="Implement a strict allowlist. Only reflect origins that appear in a pre-approved list.",
+            url=base_url,
+            cwe_id="CWE-942",
+            false_positive_risk="Low",
         ))
 
     if acao == evil_origin and acac and acac.lower() == "true":

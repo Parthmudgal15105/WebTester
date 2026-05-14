@@ -111,14 +111,16 @@ def validate_finding(finding):
         "debug markers",
     ))
 
+    # Only apply HTML-fallback suppression to scanners that check API/auth endpoints,
+    # not to header/cookie/CORS/JS checks that parse the HTML response directly.
     if is_html_fallback_type(response_type) and not admin_login_observation and not confirming_html_evidence:
-        if any(word in category_lower for word in ("authentication", "api", "exposure")):
+        if _is_api_endpoint_finding(category_lower, title_lower):
             finding.severity = "Info"
             finding.status = "false_positive_suppressed"
             finding.confidence = "High"
             finding.manual_verification_required = False
             finding.false_positive_risk = "High"
-        elif finding.severity in {"Critical", "High"}:
+        elif finding.severity in {"Critical", "High"} and _is_api_endpoint_finding(category_lower, title_lower):
             finding.severity = "Info"
             finding.status = "informational"
             finding.manual_verification_required = False
@@ -164,19 +166,33 @@ def _is_status_only_evidence(evidence_lower):
 
 
 def _is_auth_or_api_finding(category_lower, title_lower):
+    # Only suppress findings that are genuinely about API authentication endpoints,
+    # not header/CORS/secrets scanners that happen to mention "auth" in their title.
     return (
         "authentication" in category_lower
-        or "api" in category_lower
-        or "auth" in title_lower
-        or "token" in title_lower
+        and "api" in category_lower
+    ) or (
+        "auth" in title_lower
+        and "api" in title_lower
+    )
+
+
+def _is_api_endpoint_finding(category_lower, title_lower):
+    """Returns True only for findings from scanners that probe API endpoints."""
+    return (
+        ("authentication" in category_lower and "api" in category_lower)
+        or "api exposure" in category_lower
+        or "api discovery" in category_lower
     )
 
 
 def _is_exposure_finding(category_lower, title_lower):
+    # Only apply file-signature gating to actual file exposure findings,
+    # not to JS secrets or general info disclosure from headers.
     return (
-        "exposure" in category_lower
-        or "information disclosure" in category_lower
-        or "exposed" in title_lower
+        "file exposure" in category_lower
+        or "backup exposure" in category_lower
+        or "exposed files" in category_lower
         or "file exposed" in title_lower
     )
 
