@@ -1,0 +1,8 @@
+requests
+pyyaml
+beautifulsoup4
+pyjwt
+jinja2
+colorama
+cryptography
+tabulate

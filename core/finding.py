@@ -1,0 +1,174 @@
+"""
+Finding model and final report validation gates.
+"""
+
+from dataclasses import dataclass, asdict, field
+from datetime import datetime
+from typing import Any, Dict, List, Optional
+
+from core.response_classifier import ResponseType, is_html_fallback_type
+
+
+SEVERITY_ORDER = {
+    "Critical": 0,
+    "High": 1,
+    "Medium": 2,
+    "Low": 3,
+    "Info": 4,
+}
+
+ALLOWED_STATUSES = {
+    "confirmed",
+    "suspected",
+    "informational",
+    "false_positive_suppressed",
+}
+
+ALLOWED_CONFIDENCES = {"High", "Medium", "Low"}
+
+
+@dataclass
+class Finding:
+    title: str
+    severity: str
+    category: str
+    description: str
+    evidence: str
+    recommendation: str
+    url: Optional[str] = None
+    confidence: str = "Medium"
+    status: str = "suspected"
+    response_type: Optional[str] = None
+    manual_verification_required: bool = False
+    false_positive_risk: str = "Medium"
+    cwe_id: Optional[str] = None
+    owasp_category: Optional[str] = None
+    verification_steps: List[str] = field(default_factory=list)
+    metadata: Dict[str, Any] = field(default_factory=dict)
+    timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+
+    def to_dict(self):
+        return asdict(self)
+
+    def severity_rank(self):
+        return SEVERITY_ORDER.get(self.severity, 99)
+
+    def __repr__(self):
+        return f"[{self.severity}] {self.title}"
+
+
+def validate_finding(finding):
+    """
+    Apply final severity/status gates before reporting.
+
+    The gate is intentionally conservative: Critical requires confirmed,
+    high-confidence evidence, and HTML fallbacks are not allowed to become
+    auth/API/exposure vulnerabilities.
+    """
+    if finding.confidence not in ALLOWED_CONFIDENCES:
+        finding.confidence = "Low"
+
+    if finding.status not in ALLOWED_STATUSES:
+        finding.status = "suspected"
+
+    evidence = (finding.evidence or "").strip()
+    evidence_lower = evidence.lower()
+    status_only = _is_status_only_evidence(evidence_lower)
+    category_lower = (finding.category or "").lower()
+    title_lower = (finding.title or "").lower()
+    response_type = finding.response_type
+
+    if finding.status == "false_positive_suppressed":
+        finding.severity = "Info"
+        finding.confidence = finding.confidence if finding.confidence in ALLOWED_CONFIDENCES else "High"
+        finding.manual_verification_required = False
+        return finding
+
+    if finding.severity == "Critical":
+        if finding.status != "confirmed" or finding.confidence != "High" or status_only:
+            finding.severity = "High" if not status_only else "Medium"
+            finding.status = "suspected"
+            finding.manual_verification_required = True
+            finding.false_positive_risk = "High" if status_only else finding.false_positive_risk
+
+    if finding.severity == "High" and status_only:
+        finding.severity = "Medium"
+        finding.status = "suspected"
+        finding.manual_verification_required = True
+        finding.false_positive_risk = "High"
+
+    admin_login_observation = response_type == ResponseType.LOGIN_PAGE and "admin interface" in title_lower
+    confirming_html_evidence = any(marker in evidence_lower for marker in (
+        "matched file signature",
+        "swagger ui",
+        "actual api documentation",
+        "valid openapi",
+        "graphql-specific",
+        "admin-specific",
+        "debug markers",
+    ))
+
+    if is_html_fallback_type(response_type) and not admin_login_observation and not confirming_html_evidence:
+        if any(word in category_lower for word in ("authentication", "api", "exposure")):
+            finding.severity = "Info"
+            finding.status = "false_positive_suppressed"
+            finding.confidence = "High"
+            finding.manual_verification_required = False
+            finding.false_positive_risk = "High"
+        elif finding.severity in {"Critical", "High"}:
+            finding.severity = "Info"
+            finding.status = "informational"
+            finding.manual_verification_required = False
+            finding.false_positive_risk = "High"
+
+    if _is_auth_or_api_finding(category_lower, title_lower) and response_type == ResponseType.HTML_PAGE:
+        finding.severity = "Info"
+        finding.status = "false_positive_suppressed"
+        finding.confidence = "High"
+        finding.manual_verification_required = False
+        finding.false_positive_risk = "High"
+
+    if _is_exposure_finding(category_lower, title_lower):
+        has_file_signature = (
+            "matched file signature" in evidence_lower
+            or "valid package json" in evidence_lower
+            or "valid openapi" in evidence_lower
+            or "swagger ui" in evidence_lower
+            or "graphql" in evidence_lower
+            or finding.status in {"informational", "false_positive_suppressed"}
+        )
+        if finding.severity in {"Critical", "High"} and not has_file_signature:
+            finding.severity = "Info"
+            finding.status = "false_positive_suppressed"
+            finding.confidence = "High"
+            finding.manual_verification_required = False
+            finding.false_positive_risk = "High"
+
+    return finding
+
+
+def validate_findings(findings):
+    return [validate_finding(finding) for finding in findings]
+
+
+def _is_status_only_evidence(evidence_lower):
+    compact = evidence_lower.replace(" ", "")
+    return bool(compact) and compact.startswith("status:") and "\n" not in evidence_lower and "," not in evidence_lower
+
+
+def _is_auth_or_api_finding(category_lower, title_lower):
+    return (
+        "authentication" in category_lower
+        or "api" in category_lower
+        or "auth" in title_lower
+        or "token" in title_lower
+    )
+
+
+def _is_exposure_finding(category_lower, title_lower):
+    return (
+        "exposure" in category_lower
+        or "information disclosure" in category_lower
+        or "exposed" in title_lower
+        or "file exposed" in title_lower
+    )

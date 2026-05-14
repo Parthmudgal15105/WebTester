@@ -1,0 +1,151 @@
+target:
+  # Frontend is used for browser/page/security-header scanners.
+  frontend_url: "https://codeduel.online"
+  # API/auth scanners use this when your backend lives on a different host.
+  # Example: "https://makemycareer-api.azurewebsites.net/api/v1"
+  api_base_url: "https://codeduel.online"
+  # Backward-compatible alias. If frontend_url is missing, base_url is used.
+  base_url: "https://codeduel.online"
+
+scanner:
+  timeout: 10
+  delay_seconds: 0.5
+  user_agent: "DefensiveSecurityAuditor/1.0"
+  max_retries: 2
+  verify_ssl: true
+  rate_limit_attempts: 20
+  safe_delay_seconds: 0.2
+  max_requests_per_endpoint: 25
+  xss_playwright: false
+
+codebase:
+  # Off by default so full web scans do not scan generated reports or scanner code.
+  # Enable or pass --code-path to run the frontend_code static scanner.
+  enabled: false
+  path: "."
+  max_file_bytes: 2000000
+  include_low_confidence: false
+  skip_dirs:
+    - "node_modules"
+    - ".git"
+    - ".next"
+    - ".nuxt"
+    - "vendor"
+    - "__pycache__"
+    - ".venv"
+    - "venv"
+    - "coverage"
+    - "reports"
+
+external_tools:
+  # Off by default. This integration only runs allowlisted non-destructive tools.
+  enabled: false
+  run_tools: false
+  # inventory = report availability only, passive = HTTP/TLS fingerprinting,
+  # active = includes low-rate nmap/nikto style checks.
+  profile: "passive"
+  timeout_seconds: 120
+  output_dir: "reports/external_tools"
+  max_output_preview_chars: 1800
+  include_tools:
+    - "whatweb"
+    - "wafw00f"
+    - "sslscan"
+    - "testssl"
+    - "nmap"
+    - "nikto"
+  nmap_top_ports: 100
+  nmap_host_timeout: "120s"
+  enable_nmap_http_scripts: false
+
+auth:
+  enabled: true
+  bearer_token: ""
+  protected_endpoints:
+    - "/api/v1/auth/me"
+    - "/api/v1/user/profile"
+
+paths:
+  sensitive:
+    - "/.env"
+    - "/env"
+    - "/.git/config"
+    - "/.git/HEAD"
+    - "/config.json"
+    - "/package.json"
+    - "/package-lock.json"
+    - "/composer.json"
+    - "/server.js"
+    - "/app.js"
+    - "/.dockerenv"
+    - "/Dockerfile"
+    - "/docker-compose.yml"
+    - "/.htaccess"
+    - "/.htpasswd"
+    - "/wp-config.php"
+    - "/web.config"
+    - "/phpinfo.php"
+    - "/info.php"
+    - "/debug"
+    - "/trace"
+    - "/actuator"
+    - "/actuator/health"
+    - "/actuator/env"
+    - "/__debug__"
+    - "/elmah.axd"
+    - "/robots.txt"
+    - "/sitemap.xml"
+    - "/crossdomain.xml"
+    - "/clientaccesspolicy.xml"
+    - "/security.txt"
+    - "/.well-known/security.txt"
+    - "/admin"
+    - "/admin/login"
+    - "/administrator"
+    - "/dashboard"
+    - "/cpanel"
+    - "/phpmyadmin"
+    - "/api"
+    - "/api/docs"
+    - "/swagger"
+    - "/swagger-ui"
+    - "/swagger-ui.html"
+    - "/openapi.json"
+    - "/openapi.yaml"
+    - "/graphql"
+    - "/graphiql"
+    - "/graphql/console"
+    - "/.DS_Store"
+    - "/Thumbs.db"
+    - "/backup.sql"
+    - "/dump.sql"
+    - "/database.sql"
+    - "/.bash_history"
+    - "/.ssh/id_rsa"
+
+api:
+  endpoints:
+    - "/api/v1/auth/me"
+    - "/api/v1/contact"
+    - "/api/v1/users"
+    - "/api/v1/orders"
+
+xss_pages:
+    - "/search"
+    - "/products"
+    - "/contact"
+    - "/feedback"
+    - "/comments"
+
+redirect_params:
+    - "redirect"
+    - "url"
+    - "next"
+    - "return"
+    - "returnTo"
+    - "redirect_uri"
+    - "continue"
+    - "dest"
+    - "destination"
+    - "rurl"
+    - "target"
