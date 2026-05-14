@@ -4,6 +4,10 @@ Checks for missing or misconfigured security headers and information disclosure.
 """
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("headers")
 
 
 def scan_headers(client, base_url):

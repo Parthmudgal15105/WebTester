@@ -9,7 +9,10 @@ from urllib.parse import urlencode
 
 from core.finding import Finding
 from core.response_classifier import ResponseType, classify_response
+from core.scanner_registry import scanner_metadata
 
+
+SCANNER_METADATA = scanner_metadata("ssti")
 
 PROBES = [
     ("{{7*7}}", "49", "weak"),

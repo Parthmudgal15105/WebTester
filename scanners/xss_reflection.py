@@ -15,7 +15,10 @@ from bs4 import BeautifulSoup
 
 from core.finding import Finding
 from core.response_classifier import ResponseType, classify_response
+from core.scanner_registry import scanner_metadata
 
+
+SCANNER_METADATA = scanner_metadata("xss")
 
 PAYLOADS = [
     "<script>alert('scanner_xss_marker')</script>",

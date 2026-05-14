@@ -15,6 +15,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("external_tools")
 
 
 @dataclass(frozen=True)

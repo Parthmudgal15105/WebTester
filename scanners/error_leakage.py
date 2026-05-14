@@ -6,8 +6,11 @@ import re
 
 from core.finding import Finding
 from core.response_classifier import ResponseType, classify_response
+from core.scanner_registry import scanner_metadata
 from core.utils import join_url
 
+
+SCANNER_METADATA = scanner_metadata("error_leakage")
 
 TECHNICAL_ERROR_PATTERNS = [
     r"\bTraceback \(most recent call last\)",
@@ -33,9 +36,8 @@ def scan_error_leakage(client, base_url, endpoints, baseline_404=None):
     findings = []
 
     test_inputs = [
-        "'", "\"", "../../../etc/passwd", "{{7*7}}", "<test>",
-        "A" * 3000, "null", "undefined", "0", "-1",
-        "{\"$gt\":\"\"}", "1 OR 1=1", "'; DROP TABLE--",
+        "'", "\"", "<test>", "A" * 3000, "null", "undefined", "0", "-1",
+        "{\"unexpected\":\"type\"}", "[]", "{}",
     ]
 
     for endpoint in endpoints:

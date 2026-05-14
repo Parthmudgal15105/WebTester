@@ -8,8 +8,11 @@ reported as suspected, not confirmed exploitation.
 import time
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
 from core.utils import join_url
 
+
+SCANNER_METADATA = scanner_metadata("rate_limit")
 
 SENSITIVE_ENDPOINT_HINTS = ("login", "auth", "otp", "password", "reset", "contact", "signin", "signup")
 

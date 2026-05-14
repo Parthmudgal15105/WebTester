@@ -5,6 +5,10 @@ Checks for a valid security.txt file per RFC 9116.
 
 from urllib.parse import urljoin
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("security_txt")
 
 
 def scan_security_txt(client, base_url):

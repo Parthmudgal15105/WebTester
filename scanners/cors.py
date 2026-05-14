@@ -4,6 +4,10 @@ Checks for wildcard origins, reflected origins, and credentials with arbitrary o
 """
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("cors")
 
 
 def scan_cors(client, base_url):

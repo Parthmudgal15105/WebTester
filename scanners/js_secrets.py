@@ -7,6 +7,10 @@ import re
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("js_secrets")
 
 
 SECRET_PATTERNS = {

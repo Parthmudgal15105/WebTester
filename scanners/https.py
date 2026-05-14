@@ -8,6 +8,10 @@ import socket
 from urllib.parse import urlparse
 from datetime import datetime
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("https")
 
 
 def scan_https(client, base_url):

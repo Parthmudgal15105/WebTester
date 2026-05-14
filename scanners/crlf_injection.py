@@ -5,6 +5,10 @@ Checks if CRLF characters in URL parameters can inject headers into the response
 
 from urllib.parse import urljoin
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("crlf")
 
 
 def scan_crlf_injection(client, base_url):

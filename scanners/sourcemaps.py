@@ -6,6 +6,10 @@ Checks if .map files are publicly accessible, which can reveal original source c
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("sourcemaps")
 
 
 def scan_sourcemaps(client, base_url):

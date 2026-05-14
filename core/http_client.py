@@ -11,7 +11,7 @@ from colorama import Fore, Style
 
 
 class HttpClient:
-    def __init__(self, timeout=10, delay_seconds=0.5, user_agent="DefensiveSecurityAuditor/1.0",
+    def __init__(self, timeout=10, delay_seconds=0.5, user_agent="WebTester/2.0",
                  max_retries=2, verify_ssl=True):
         self.timeout = timeout
         self.delay_seconds = delay_seconds

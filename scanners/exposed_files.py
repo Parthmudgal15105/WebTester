@@ -11,16 +11,22 @@ import re
 from collections import defaultdict
 
 from core.finding import Finding
+from core.baseline import is_same_as_homepage
 from core.response_classifier import ResponseType, classify_response, response_signature
+from core.scanner_registry import scanner_metadata
 from core.utils import join_url, truncate
 
 
+SCANNER_METADATA = scanner_metadata("exposed_files")
+
 ENV_MARKERS = (
     "DATABASE_URL=",
-    "DB_HOST=",
+    "DB_PASSWORD=",
+    "PASSWORD=",
     "JWT_SECRET=",
     "SECRET_KEY=",
     "API_KEY=",
+    "AWS_ACCESS_KEY_ID=",
     "MONGO_URI=",
     "REDIS_URL=",
     "PRIVATE_KEY=",
@@ -72,8 +78,9 @@ def file_content_match(path, text):
         return bool(matched), f"Matched file signature: env markers {matched}"
 
     if normalized_path == "/.git/config":
-        required = ("[core]", "repositoryformatversion", "filemode", "logallrefupdates")
-        matched = all(marker in text_lower for marker in required)
+        required = ("[core]", "repositoryformatversion")
+        supporting = ("filemode", "logallrefupdates", "bare =", "[remote ", "url =")
+        matched = all(marker in text_lower for marker in required) and any(marker in text_lower for marker in supporting)
         return matched, "Matched file signature: .git/config core metadata"
 
     if normalized_path == "/.git/head":
@@ -120,7 +127,7 @@ def file_content_match(path, text):
     return False, ""
 
 
-def scan_exposed_files(client, base_url, paths, baseline_404=None):
+def scan_exposed_files(client, base_url, paths, baseline_404=None, homepage_response=None):
     findings = []
     soft_404_observations = []
     spa_observations = []
@@ -142,6 +149,14 @@ def scan_exposed_files(client, base_url, paths, baseline_404=None):
 
         if response_type == ResponseType.SPA_FALLBACK:
             spa_observations.append((path, url, res, classification))
+            continue
+
+        if is_same_as_homepage(res, homepage_response):
+            spa_observations.append((path, url, res, {
+                **classification,
+                "type": ResponseType.SPA_FALLBACK,
+                "reasons": classification.get("reasons", []) + ["High similarity to homepage response"],
+            }))
             continue
 
         if status != 200:
@@ -409,13 +424,13 @@ def _grouped_spa_fallback_finding(observations):
     evidence = {
         "affected_paths_count": len(observations),
         "sample_paths": sample_paths,
-        "reason": "SPA app shell returned for sensitive-file/API-like paths",
+        "reason": "Homepage or SPA app shell returned for sensitive-file/API-like paths",
     }
     return Finding(
-        title="SPA fallback returned 200 for non-frontend paths",
+        title="Homepage/SPA fallback returned 200 for non-frontend paths",
         severity="Info",
         category="Exposure",
-        description="Sensitive-file or API documentation paths returned a frontend app shell, not the requested resource.",
+        description="Sensitive-file or API documentation paths returned the homepage/app shell, not the requested resource.",
         evidence=json.dumps(evidence, indent=2),
         recommendation="No exposure confirmed. Consider returning 404 for missing non-frontend resources to reduce scanner and search-engine noise.",
         confidence="High",

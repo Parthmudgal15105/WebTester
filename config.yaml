@@ -10,13 +10,111 @@ target:
 scanner:
   timeout: 10
   delay_seconds: 0.5
-  user_agent: "DefensiveSecurityAuditor/1.0"
+  user_agent: "WebTester/2.0"
   max_retries: 2
   verify_ssl: true
   rate_limit_attempts: 20
   safe_delay_seconds: 0.2
   max_requests_per_endpoint: 25
   xss_playwright: false
+
+http_put_detection:
+  risky_methods:
+    - "PUT"
+    - "DELETE"
+    - "PATCH"
+    - "TRACE"
+    - "CONNECT"
+
+backend_discovery:
+  enabled: true
+  max_js_files: 20
+  max_discovered_targets: 30
+
+wordpress_content_injection:
+  vulnerable_versions:
+    - "4.7.0"
+    - "4.7.1"
+
+pretalx:
+  cve_2023_28459:
+    vulnerable_versions: []
+    note: "Fill after confirming official advisory version range."
+
+telerik_report_server:
+  auth_bypass:
+    vulnerable_versions: []
+    note: "Fill after confirming official vendor advisory version range."
+
+scan_profiles:
+  # Passive/safe checks observe public pages, headers, linked assets, and
+  # known low-risk metadata/artifact paths. They still require authorization.
+  passive:
+    - "headers"
+    - "cookies"
+    - "https"
+    - "content_type"
+    - "clickjacking"
+    - "http_put_detection"
+    - "backend_discovery"
+    - "security_txt"
+    - "exposed_files"
+    - "frontend_code"
+    - "js_secrets"
+    - "sourcemaps"
+    - "wordpress"
+    - "wordpress_backup_plugins"
+    - "backup_exposure"
+    - "grafana_exposure"
+    - "spring_cloud_config_exposure"
+    - "legacy_framework_exposure"
+    - "nginx_legacy_source_disclosure"
+    - "wordpress_content_injection"
+    - "pretalx_file_read"
+    - "telerik_report_server_exposure"
+
+  # Standard adds low-risk active checks that avoid destructive methods and
+  # require evidence beyond status code 200.
+  standard:
+    - "headers"
+    - "cookies"
+    - "https"
+    - "content_type"
+    - "clickjacking"
+    - "http_put_detection"
+    - "backend_discovery"
+    - "security_txt"
+    - "exposed_files"
+    - "frontend_code"
+    - "js_secrets"
+    - "sourcemaps"
+    - "wordpress"
+    - "wordpress_backup_plugins"
+    - "backup_exposure"
+    - "grafana_exposure"
+    - "spring_cloud_config_exposure"
+    - "legacy_framework_exposure"
+    - "nginx_legacy_source_disclosure"
+    - "wordpress_content_injection"
+    - "pretalx_file_read"
+    - "telerik_report_server_exposure"
+    - "cors"
+    - "methods"
+    - "open_redirect"
+    - "host_header"
+    - "error_leakage"
+    - "jwt_check"
+
+  # Aggressive checks are probe-based. They require --i-have-permission and
+  # are not included in passive/standard by default.
+  aggressive:
+    - "directory_traversal"
+    - "crlf_injection"
+    - "injection_check"
+    - "request_smuggling"
+    - "ssti_check"
+    - "xss_reflection"
+    - "rate_limit"
 
 codebase:
   # Off by default so full web scans do not scan generated reports or scanner code.

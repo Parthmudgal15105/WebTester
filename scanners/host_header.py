@@ -4,6 +4,10 @@ Checks if the application trusts the Host header for redirects or link generatio
 """
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("host_header")
 
 
 def scan_host_header(client, base_url):

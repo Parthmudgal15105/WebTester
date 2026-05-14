@@ -6,6 +6,10 @@ Checks if HTTPS pages load HTTP (insecure) resources.
 import re
 from bs4 import BeautifulSoup
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("mixed_content")
 
 
 def scan_mixed_content(client, base_url):

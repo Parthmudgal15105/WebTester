@@ -6,8 +6,11 @@ Non-destructive — does NOT attempt to extract data.
 
 from core.finding import Finding
 from core.response_classifier import ResponseType, classify_response
+from core.scanner_registry import scanner_metadata
 from core.utils import join_url
 
+
+SCANNER_METADATA = scanner_metadata("injection")
 
 SQL_ERROR_SIGNATURES = [
     "sql syntax", "mysql", "postgres", "sqlite", "oracle", "mssql",

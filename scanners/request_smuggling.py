@@ -4,6 +4,10 @@ Checks for CL-TE and TE-CL mismatches that may indicate smuggling risk.
 """
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("request_smuggling")
 
 
 def scan_request_smuggling(client, base_url):

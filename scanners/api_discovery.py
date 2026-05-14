@@ -6,8 +6,11 @@ import json
 
 from core.finding import Finding
 from core.response_classifier import ResponseType, classify_response, is_html_fallback_type
+from core.scanner_registry import scanner_metadata
 from core.utils import join_url
 
+
+SCANNER_METADATA = scanner_metadata("api_discovery")
 
 DOC_PATHS = ["/openapi.json", "/swagger", "/swagger-ui.html", "/api/docs", "/graphql", "/graphiql"]
 
@@ -105,31 +108,34 @@ def _scan_method_tampering(client, base_url, endpoints, baseline_404):
 
     for endpoint in endpoints:
         url = join_url(base_url, endpoint)
-        for method in ["PUT", "PATCH", "DELETE"]:
-            res = client.request(method, url, json={"test": "method_tamper"}, headers={"Accept": "application/json"})
-            if not res:
-                continue
+        res = client.request("OPTIONS", url, headers={"Accept": "application/json"})
+        if not res:
+            continue
 
-            classification = classify_response(res, baseline_404)
-            if classification["type"] in {ResponseType.SOFT_404, ResponseType.SPA_FALLBACK, ResponseType.LOGIN_PAGE}:
-                continue
+        allowed = res.headers.get("Allow") or res.headers.get("Access-Control-Allow-Methods") or ""
+        advertised = [method for method in ["PUT", "PATCH", "DELETE"] if method in allowed.upper()]
+        if not advertised:
+            continue
 
-            if res.status_code in [200, 201, 204] and classification["type"] in {ResponseType.JSON_API, ResponseType.UNKNOWN}:
-                findings.append(Finding(
-                    title=f"{method} accepted on {endpoint}",
-                    severity="Medium",
-                    category="API Security",
-                    description=f"Endpoint accepted {method}; verify this method is intended.",
-                    evidence=f"Status: {res.status_code}\nResponse Type: {classification['type']}\nContent-Type: {classification['content_type']}",
-                    recommendation="Allow only intended HTTP methods per endpoint.",
-                    url=url,
-                    confidence="Medium",
-                    status="suspected",
-                    response_type=classification["type"],
-                    manual_verification_required=True,
-                    false_positive_risk="Medium",
-                    cwe_id="CWE-749",
-                ))
+        classification = classify_response(res, baseline_404)
+        if classification["type"] in {ResponseType.SOFT_404, ResponseType.SPA_FALLBACK, ResponseType.LOGIN_PAGE}:
+            continue
+
+        findings.append(Finding(
+            title=f"State-changing methods advertised on {endpoint}",
+            severity="Low",
+            category="API Security",
+            description="The endpoint advertises state-changing HTTP methods. This scanner did not execute them.",
+            evidence=f"OPTIONS Allow header: {allowed}\nAdvertised methods: {advertised}",
+            recommendation="Allow only intended HTTP methods per endpoint and require authentication/authorization for state changes.",
+            url=url,
+            confidence="Medium",
+            status="suspected",
+            response_type=classification["type"],
+            manual_verification_required=True,
+            false_positive_risk="Medium",
+            cwe_id="CWE-749",
+        ))
 
     return findings
 

@@ -7,6 +7,10 @@ Non-destructive reconnaissance only.
 import socket
 from urllib.parse import urlparse, urljoin
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("subdomain")
 
 
 def scan_subdomain_enum(client, base_url):

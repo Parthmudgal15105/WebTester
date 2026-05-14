@@ -6,3 +6,4 @@ jinja2
 colorama
 cryptography
 tabulate
+pytest

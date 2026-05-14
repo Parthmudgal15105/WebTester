@@ -1,7 +1,8 @@
-# Advanced Defensive Web Security Auditor v2.0
+# WebTester
 
-A modular, destructive CLI security scanner for auditing your own web applications.
-Generates detailed JSON and HTML reports with findings mapped to CWE IDs and OWASP categories.
+An authorized web security testing tool focused on safe checks, false-positive reduction, and clear JSON/HTML reports.
+
+Use WebTester only on websites and APIs you own or have written permission to test. The project is report-only: it does not perform exploitation, brute force, credential dumping, reverse shells, shell upload, payload execution, or destructive HTTP methods.
 
 ## Installation
 
@@ -12,9 +13,20 @@ pip install -r requirements.txt
 ## Quick Start
 
 ```bash
-# 1. Edit config.yaml with your target URL
-# 2. Run the full audit
-python main.py --config config.yaml
+# Passive checks only
+python main.py --url https://example.com --profile passive
+
+# Passive checks with optional common backend subdomain discovery
+python main.py --url https://example.com --profile passive --discover-subdomains
+
+# Include external API-like domains that are directly linked from the frontend
+python main.py --url https://example.com --profile passive --include-external-linked
+
+# Default low-risk profile
+python main.py --url https://example.com --profile standard
+
+# Probe-based checks require explicit authorization
+python main.py --url https://example.com --profile aggressive --i-have-permission
 
 # Run specific scanners only
 python main.py --scanners headers,cookies,cors,https
@@ -35,7 +47,17 @@ python main.py --config config.yaml --verify-report reports/report.json --verify
 python main.py --config config.yaml --scanners frontend_code --code-path .
 ```
 
-## Scanner Modules (28 total)
+## Scan Profiles
+
+WebTester groups scanners by risk:
+
+- `passive`: observes public pages, headers, linked assets, and low-risk metadata/artifact paths.
+- `standard`: default profile; adds low-risk active checks such as OPTIONS-only method detection, CORS/header validation, open redirect checks, and error-leakage checks.
+- `aggressive`: probe-based checks such as XSS reflection, injection indicators, CRLF, request smuggling, directory traversal awareness, and rate-limit probing. This profile will not run unless `--i-have-permission` is passed.
+
+Aggressive scanners are disabled by default. `PUT`, `PATCH`, and `DELETE` are not executed; risky methods are detected from `OPTIONS` headers only. Backend/API discovery is enabled by default and can be disabled with `--no-auto-discover-backend`.
+
+## Scanner Modules (40 total)
 
 | Scanner | Category | Checks |
 |---------|----------|--------|
@@ -44,6 +66,8 @@ python main.py --config config.yaml --scanners frontend_code --code-path .
 | `cookies` | Cookie Security | HttpOnly, Secure, SameSite flags |
 | `cors` | CORS | Wildcard, reflected origin, null origin |
 | `methods` | HTTP Methods | TRACE, PUT, DELETE detection |
+| `http_put_detection` | HTTP Method Misconfiguration | OPTIONS-only risky method detection |
+| `backend_discovery` | Backend/API Discovery | HTML, JavaScript, headers, robots, sitemaps, OpenAPI, and optional small subdomain candidate discovery |
 | `exposed_files` | Exposure | .env, .git, Docker, backups, admin panels, 50+ paths |
 | `auth` | Authentication | No-token access, fake token, empty auth |
 | `jwt` | JWT Analysis | Algorithm, expiry, sensitive claims |
@@ -66,12 +90,56 @@ python main.py --config config.yaml --scanners frontend_code --code-path .
 | `security_txt` | Compliance | RFC 9116 security.txt |
 | `content_type` | Content Security | MIME type, charset checks |
 | `wordpress` | CMS Security | WP login, XML-RPC, user enum |
+| `wordpress_backup_plugins` | WordPress Plugin Exposure | Backup/migration plugin detection and visible risky versions |
+| `wordpress_content_injection` | WordPress Core Version Risk | WordPress 4.7.0/4.7.1 REST API content injection version-only check |
+| `pretalx_file_read` | Technology Detection | pretalx exposure and configured CVE-2023-28459 version indicators |
+| `telerik_report_server_exposure` | Exposed Management Interface | Telerik Report Server exposure and configured version indicators |
+| `backup_exposure` | Backup Exposure | ZIP/SQL/listing signatures for public backup artifacts |
+| `grafana_exposure` | Technology Exposure | Grafana fingerprints and visible risky versions |
+| `spring_cloud_config_exposure` | Configuration Exposure | Spring Cloud Config and Actuator endpoint fingerprints |
+| `legacy_framework_exposure` | Legacy Framework Exposure | Axis2 and Cisco ASA/FTD portal fingerprints |
+| `nginx_legacy_source_disclosure` | Outdated Server Version | Legacy nginx version header checks |
 | `frontend_code` | Static Code Review | Frontend secrets, API URLs, admin routes, token storage, DOM sinks, payment endpoints, CORS/CSP code patterns |
+| `external_tools` | Tool Integration | Optional allowlisted external tool inventory/integration |
+
+## Learning-Based Safe Checks
+
+Several safe checks were inspired by studying Apache Axis2 LFI, Cisco ASA/FTD directory traversal, Grafana plugin traversal, Spring Cloud Config traversal, WordPress Duplicator file read, WordPress Simple Backup file read, WordPress Total Upkeep backup exposure, and nginx source disclosure.
+
+WebTester does not exploit these vulnerabilities. It performs safe detection of exposed technologies, risky visible versions, public backup artifacts, and misconfiguration indicators. Evidence is based on product-specific fingerprints, version hints, magic bytes, SQL/listing markers, and false-positive reduction against homepage, SPA fallback, and soft-404 baselines.
+
+## Safe Checks for PUT, WordPress, pretalx, and Telerik
+
+WebTester includes defensive checks inspired by HTTP PUT misconfiguration, historical WordPress REST API content injection, pretalx file-read risk, and Telerik Report Server authentication-bypass advisories.
+
+- `http_put_detection` sends `OPTIONS` only and reports risky methods advertised in `Allow` or `Access-Control-Allow-Methods`. It does not upload files or execute PUT/DELETE/PATCH.
+- `wordpress_content_injection` detects WordPress and flags WordPress `4.7.0` or `4.7.1` by visible version only. It does not modify posts, pages, or REST API content.
+- `pretalx_file_read` detects pretalx fingerprints and optional configured vulnerable versions for CVE-2023-28459. It does not perform file-read or traversal exploitation.
+- `telerik_report_server_exposure` detects Telerik Report Server login/admin surfaces and optional configured vulnerable versions. It does not attempt authentication bypass, create users, use default credentials, or call admin modification APIs.
+
+These checks are defensive and non-exploitative. Use only on systems you own or have written permission to test.
+
+## Automatic Backend/API Discovery
+
+WebTester can now start from only the main website URL. It discovers likely backend/API targets by parsing public frontend evidence:
+
+- HTML links, forms, meta tags, inline JavaScript, and script references.
+- Same-origin JavaScript bundles for `API_URL`, `BACKEND_URL`, `NEXT_PUBLIC_API_URL`, `VITE_API_URL`, `axios` `baseURL`, `fetch`, XHR, Apollo/GraphQL URIs, and relative API paths.
+- Framework indicators such as WordPress REST API links, Next.js/Vite/React/Angular bundle references, Netlify functions, and Vercel-style `/api` paths.
+- HTTP `Link`, redirect, CORS, server, and powered-by headers.
+- `robots.txt`, `sitemap.xml`, and safe public OpenAPI/Swagger paths such as `/openapi.json`, `/swagger.json`, `/api/docs`, and `/swagger-ui`.
+- Optional small same-domain backend subdomain guesses (`api`, `backend`, `server`, `app`, `admin`, `auth`) when `--discover-subdomains` is passed.
+
+By default, WebTester keeps scanning in scope: same host, same registrable domain, subdomains, and clearly linked API-like backend domains found in frontend code or metadata. Common third-party analytics, payment, CDN, font, and monitoring domains are treated as external dependencies and are not scanned. Use `--include-external-linked` only when you have permission to test those linked external API domains.
+
+Discovered API endpoints are checked with safe `GET` requests only. `401` and `403` responses are reported as protected, not vulnerable. A `200` JSON response is only flagged when it contains sensitive-looking field names such as `email`, `token`, `password`, `secret`, `accessToken`, `refreshToken`, `role`, or `isAdmin`; values are not stored in reports.
+
+Reports include a `discovered_targets` section with URL, type, source, confidence, evidence, and in-scope status.
 
 ## Project Structure
 
 ```
-advanced-security-auditor/
+WebTester/
 ├── main.py                     # CLI entry point
 ├── config.yaml                 # Target & scanner configuration
 ├── requirements.txt            # Python dependencies
@@ -81,8 +149,15 @@ advanced-security-auditor/
 │   ├── response_classifier.py  # JSON/API/SPA/soft-404 classifier
 │   ├── reporter.py             # JSON + HTML report generator
 │   ├── verifier.py             # Safe finding verification mode
+│   ├── discovered_target.py    # Data model for discovered backend targets
+│   ├── scan_context.py         # Shared scan context and baselines
+│   ├── scanner_registry.py     # Scanner metadata and profile resolution
+│   ├── severity_engine.py      # Severity normalization helpers
+│   ├── baseline.py             # Baseline 404/homepage response builder
+│   ├── evidence_store.py       # Evidence redaction utilities
 │   └── utils.py                # Utility functions
 ├── scanners/
+│   ├── backend_discovery.py    # Automatic backend/API discovery (HTML, JS, headers, OpenAPI)
 │   ├── exposed_files.py        # 50+ sensitive path checks
 │   ├── headers.py              # 10+ security header checks
 │   ├── https.py                # TLS/SSL certificate analysis
@@ -111,29 +186,37 @@ advanced-security-auditor/
 │   ├── content_type.py         # MIME type security
 │   ├── wordpress.py            # WordPress-specific checks
 │   └── frontend_code.py        # Static frontend/backend code review
+├── utils/
+│   └── url_extractor.py        # URL extraction, scope filtering, and API path detection
 └── reports/
     ├── report.json             # Generated JSON report
     └── report.html             # Generated HTML report
 ```
 
+
 ## Configuration
 
-Edit `config.yaml` to set your frontend and, when different, your backend API base URL:
+Edit `config.yaml` to set your frontend URL. A separate backend API base URL is optional because WebTester can discover likely backend/API targets automatically:
 
 ```yaml
 target:
   frontend_url: "https://www.example.com"
-  api_base_url: "https://api.example.com/api/v1"
+  api_base_url: ""  # optional; auto-discovery can find linked API bases
   base_url: "https://www.example.com"  # backward-compatible fallback
 
 scanner:
   timeout: 10
   delay_seconds: 0.5
-  user_agent: "DefensiveSecurityAuditor/1.0"
+  user_agent: "WebTester/2.0"
   rate_limit_attempts: 20
   safe_delay_seconds: 0.2
   max_requests_per_endpoint: 25
   xss_playwright: false
+
+backend_discovery:
+  enabled: true
+  max_js_files: 20
+  max_discovered_targets: 30
 
 codebase:
   enabled: false
@@ -146,9 +229,9 @@ codebase:
     - "reports"
 ```
 
-Frontend scanners use `frontend_url`. API, auth, injection, error-leakage, rate-limit, and traversal scanners use `api_base_url`. If `api_base_url` is missing, the scanner tries to discover an absolute API base from frontend JavaScript bundles, but API findings still require confirmed JSON API evidence.
+Frontend scanners use `frontend_url`. API, auth, injection, error-leakage, rate-limit, and traversal scanners use `api_base_url` when configured, or a high-confidence discovered API base when available. API findings still require confirmed JSON API evidence and safe request behavior.
 
-The `frontend_code` scanner is opt-in. Enable `codebase.enabled: true`, pass `--code-path`, or run it directly with `--scanners frontend_code`. It is read-only and reports local file/line metadata in JSON and HTML reports.
+The `frontend_code` scanner is read-only and reports local file/line metadata in JSON and HTML reports. Set `codebase.path`, pass `--code-path`, or remove `frontend_code` from a profile if you only want remote HTTP checks.
 
 ## Frontend Code Scanner
 

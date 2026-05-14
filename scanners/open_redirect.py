@@ -8,6 +8,10 @@ pointing to the attacker-controlled external origin.
 from urllib.parse import urlencode, urlparse
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("open_redirect")
 
 
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}

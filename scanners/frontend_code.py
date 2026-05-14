@@ -13,6 +13,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("frontend_code")
 
 
 DEFAULT_EXTENSIONS = {
@@ -54,14 +58,13 @@ STATIC_PATTERNS = [
         "Stripe live secret key exposed",
         "Critical",
         "Secrets / API Keys",
-        r"\bsk_live_[0-9A-Za-z]{20,}\b",
+        r"\bsk_live_[0-9A-Za-z_]{20,}\b",
         "Immediately rotate the key. Secret payment keys must never appear in frontend code.",
         confidence="High",
         status="confirmed",
         false_positive_risk="Low",
         cwe_id="CWE-798",
         owasp_category="A02:2021 Cryptographic Failures",
-        requires_entropy=True,
     ),
     StaticPattern(
         "Private key material exposed",
@@ -546,7 +549,7 @@ def _match_is_probably_example(file_path, text, match):
     if "test" in path_text or "spec" in path_text or "fixture" in path_text or "example" in path_text:
         return True
     line = _line_context(text, _line_number_for_offset(text, match.start())).lower()
-    return "example" in line or "placeholder" in line or "dummy" in line
+    return "example" in line or "placeholder" in line
 
 
 def _file_has_both_wildcard_and_credentials(text):

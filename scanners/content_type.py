@@ -6,6 +6,10 @@ Checks for MIME type mismatches and content sniffing risks.
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("content_type")
 
 
 def scan_content_type(client, base_url):

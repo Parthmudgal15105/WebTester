@@ -7,26 +7,28 @@ from pathlib import Path
 from datetime import datetime
 from html import escape
 from colorama import Fore, Style
-from core.finding import validate_findings
+from core.evidence_store import redact_evidence, redacted_finding_dict
+from core.severity_engine import finalize_findings
 from core.utils import severity_color
 
 
-def save_json_report(findings, output_path="reports/report.json"):
+def save_json_report(findings, output_path="reports/report.json", discovered_targets=None):
     """Save findings as a structured JSON report."""
     Path("reports").mkdir(exist_ok=True)
-    findings = validate_findings(findings)
+    findings = finalize_findings(findings)
     summary = _build_summary(findings)
 
     report = {
         "meta": {
-            "tool": "Advanced Defensive Web Security Auditor",
+            "tool": "WebTester",
             "version": "2.0.0",
             "generated_at": datetime.utcnow().isoformat(),
             "total_findings": len(findings),
             "total_vulnerabilities": summary.get("total_vulnerabilities", 0),
         },
         "summary": summary,
-        "findings": [f.to_dict() for f in findings],
+        "discovered_targets": _serialize_discovered_targets(discovered_targets),
+        "findings": [redacted_finding_dict(f) for f in findings],
     }
 
     with open(output_path, "w", encoding="utf-8") as f:
@@ -35,10 +37,11 @@ def save_json_report(findings, output_path="reports/report.json"):
     return output_path
 
 
-def save_html_report(findings, output_path="reports/report.html"):
+def save_html_report(findings, output_path="reports/report.html", discovered_targets=None):
     """Generate a styled HTML security report."""
     Path("reports").mkdir(exist_ok=True)
-    findings = validate_findings(findings)
+    findings = finalize_findings(findings)
+    discovered_targets = _serialize_discovered_targets(discovered_targets)
 
     summary = _build_summary(findings)
     generated_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
@@ -60,24 +63,61 @@ def save_html_report(findings, output_path="reports/report.html"):
         location = _finding_location(f)
         location_line = f"<p><strong>Location:</strong> {escape(location)}</p>" if location else ""
         response_type = f"<span class='tag'>Response: {escape(f.response_type)}</span>" if f.response_type else ""
+        scanner = f"<span class='tag'>Scanner: {escape(f.scanner)}</span>" if getattr(f, "scanner", None) else ""
+        safe_check = "Yes" if getattr(f, "safe_check", True) else "No"
         manual = "Yes" if f.manual_verification_required else "No"
+        verified = "Yes" if f.verified else "No"
+        evidence = redact_evidence(f.evidence, max_length=800)
 
         findings_html += f"""
         <div class="finding">
             <div class="finding-header">
                 <span class="severity-badge" style="background-color: {color};">{f.severity}</span>
                 <span class="finding-title">{escape(f.title)}</span>
-                {cwe}{owasp}{response_type}
+                {cwe}{owasp}{response_type}{scanner}
             </div>
             <div class="finding-body">
-                <p><strong>Status:</strong> {escape(f.status)} &bull; <strong>Confidence:</strong> {escape(f.confidence)} &bull; <strong>Manual verification:</strong> {manual}</p>
+                <p><strong>Status:</strong> {escape(f.status)} &bull; <strong>Confidence:</strong> {escape(f.confidence)} &bull; <strong>Verified:</strong> {verified} &bull; <strong>Safe check:</strong> {safe_check} &bull; <strong>Manual verification:</strong> {manual}</p>
                 <p><strong>Category:</strong> {escape(f.category)}</p>
                 <p><strong>Description:</strong> {escape(f.description)}</p>
                 {url_line}
                 {location_line}
-                <div class="evidence"><strong>Evidence:</strong><br><code>{escape(f.evidence[:800])}</code></div>
+                <div class="evidence"><strong>Evidence:</strong><br><code>{escape(evidence)}</code></div>
                 <div class="recommendation"><strong>Recommendation:</strong> {escape(f.recommendation)}</div>
             </div>
+        </div>
+        """
+
+    discovered_html = ""
+    if discovered_targets:
+        rows = ""
+        for target in discovered_targets:
+            rows += f"""
+            <tr>
+                <td><span class="tag">{escape(target.get("confidence", ""))}</span></td>
+                <td>{escape(target.get("type", ""))}</td>
+                <td><a href="{escape(target.get("url", ""))}">{escape(target.get("url", ""))}</a></td>
+                <td>{escape(target.get("source", ""))}</td>
+                <td>{'Yes' if target.get("in_scope") else 'No'}</td>
+                <td>{escape(target.get("evidence", ""))}</td>
+            </tr>
+            """
+        discovered_html = f"""
+        <h2>Discovered Backend/API Targets</h2>
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Confidence</th>
+                        <th>Type</th>
+                        <th>URL</th>
+                        <th>Source</th>
+                        <th>In Scope</th>
+                        <th>Evidence</th>
+                    </tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
         </div>
         """
 
@@ -99,6 +139,9 @@ def save_html_report(findings, output_path="reports/report.html"):
         ("suspected_findings", "Suspected"),
         ("informational_observations", "Informational"),
         ("false_positives_suppressed", "FP Suppressed"),
+        ("verified_true", "Verified"),
+        ("verified_false", "Unverified"),
+        ("confidence_high", "High Confidence"),
         ("soft_404_paths_count", "Soft 404 Paths"),
         ("spa_fallback_paths_count", "SPA Fallbacks"),
     ]:
@@ -148,6 +191,12 @@ def save_html_report(findings, output_path="reports/report.html"):
         }}
         .summary-card .count {{ font-size: 2rem; font-weight: 700; }}
         .summary-card .label {{ font-size: 0.85rem; color: #94a3b8; text-transform: uppercase; }}
+        h2 {{ font-size: 1.2rem; margin: 1.5rem 0 0.75rem; color: #e2e8f0; }}
+        .table-wrap {{ overflow-x: auto; margin-bottom: 2rem; border: 1px solid #334155; border-radius: 8px; }}
+        table {{ width: 100%; border-collapse: collapse; background: #1e293b; }}
+        th, td {{ padding: 0.75rem; border-bottom: 1px solid #334155; text-align: left; vertical-align: top; font-size: 0.85rem; }}
+        th {{ color: #94a3b8; background: #1a2332; text-transform: uppercase; font-size: 0.72rem; }}
+        td a {{ color: #60a5fa; text-decoration: none; word-break: break-all; }}
         .finding {{
             background: #1e293b;
             border-radius: 10px;
@@ -217,9 +266,10 @@ def save_html_report(findings, output_path="reports/report.html"):
         <p class="meta">Generated: {generated_at} &bull; Total Report Items: {len(findings)} &bull; Vulnerabilities: {summary.get("total_vulnerabilities", 0)}</p>
         <div class="summary">{summary_cards}</div>
         <div class="summary">{reliability_cards}</div>
+        {discovered_html}
         {findings_html}
         <div class="footer">
-            Advanced Defensive Web Security Auditor v2.0.0 &mdash; Report-only, non-destructive scanning
+            WebTester v2.0.0 &mdash; Report-only, non-destructive scanning
         </div>
     </div>
 </body>
@@ -233,7 +283,7 @@ def save_html_report(findings, output_path="reports/report.html"):
 
 def print_summary(findings):
     """Print a colored terminal summary of all findings."""
-    findings = validate_findings(findings)
+    findings = finalize_findings(findings)
     counts = _build_summary(findings)
 
     print(f"\n{Fore.CYAN}{'=' * 60}{Style.RESET_ALL}")
@@ -251,6 +301,7 @@ def print_summary(findings):
     print(f"  {Fore.WHITE}Suspected:{Style.RESET_ALL}          {counts.get('suspected_findings', 0)}")
     print(f"  {Fore.WHITE}Informational:{Style.RESET_ALL}      {counts.get('informational_observations', 0)}")
     print(f"  {Fore.WHITE}FP Suppressed:{Style.RESET_ALL}      {counts.get('false_positives_suppressed', 0)}")
+    print(f"  {Fore.WHITE}Verified:{Style.RESET_ALL}           {counts.get('verified_true', 0)}")
 
     print(f"\n{Fore.CYAN}{'-' * 60}{Style.RESET_ALL}")
     print(f"  {Fore.WHITE}DETAILED FINDINGS{Style.RESET_ALL}")
@@ -269,6 +320,8 @@ def print_summary(findings):
             print(f"           {Fore.BLUE}Location:{Style.RESET_ALL} {location}")
         if finding.response_type:
             print(f"           {Fore.WHITE}Response:{Style.RESET_ALL} {finding.response_type}")
+        if getattr(finding, "scanner", None):
+            print(f"           {Fore.WHITE}Scanner:{Style.RESET_ALL} {finding.scanner} | Safe check: {getattr(finding, 'safe_check', True)}")
         if finding.cwe_id:
             print(f"           {Fore.MAGENTA}CWE:{Style.RESET_ALL} {finding.cwe_id}")
         print(f"           {Fore.GREEN}Fix:{Style.RESET_ALL} {finding.recommendation}")
@@ -285,12 +338,23 @@ def _build_summary(findings):
         "suspected_findings": 0,
         "informational_observations": 0,
         "false_positives_suppressed": 0,
+        "verified_true": 0,
+        "verified_false": 0,
+        "confidence_high": 0,
+        "confidence_medium": 0,
+        "confidence_low": 0,
         "soft_404_paths_count": 0,
         "spa_fallback_paths_count": 0,
         "total_vulnerabilities": 0,
     }
     for f in findings:
         counts[f.severity] = counts.get(f.severity, 0) + 1
+        confidence_key = f"confidence_{str(f.confidence).lower()}"
+        counts[confidence_key] = counts.get(confidence_key, 0) + 1
+        if getattr(f, "verified", False):
+            counts["verified_true"] = counts.get("verified_true", 0) + 1
+        else:
+            counts["verified_false"] = counts.get("verified_false", 0) + 1
         if f.status == "confirmed" and f.severity == "Critical":
             counts["confirmed_critical"] += 1
         if f.status == "confirmed" and f.severity == "High":
@@ -308,6 +372,18 @@ def _build_summary(findings):
         if f.status != "false_positive_suppressed" and f.severity in {"Critical", "High", "Medium", "Low"}:
             counts["total_vulnerabilities"] += 1
     return counts
+
+
+def _serialize_discovered_targets(discovered_targets):
+    serialized = []
+    for target in discovered_targets or []:
+        if hasattr(target, "to_dict"):
+            data = target.to_dict()
+        else:
+            data = dict(target)
+            data["evidence"] = redact_evidence(data.get("evidence", ""), max_length=500)
+        serialized.append(data)
+    return serialized
 
 
 def _metadata_count(finding):

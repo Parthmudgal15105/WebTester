@@ -10,8 +10,11 @@ import json
 
 from core.finding import Finding
 from core.response_classifier import ResponseType, classify_response, is_html_fallback_type
+from core.scanner_registry import scanner_metadata
 from core.utils import join_url
 
+
+SCANNER_METADATA = scanner_metadata("auth")
 
 PRIVATE_DATA_KEYS = {
     "id",

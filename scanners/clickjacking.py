@@ -4,6 +4,10 @@ Checks if the site can be framed by testing X-Frame-Options and CSP frame-ancest
 """
 
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("clickjacking")
 
 
 def scan_clickjacking(client, base_url):

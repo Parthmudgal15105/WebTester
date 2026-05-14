@@ -5,6 +5,10 @@ Local inspection of JWT structure — no network requests needed.
 
 import jwt
 from core.finding import Finding
+from core.scanner_registry import scanner_metadata
+
+
+SCANNER_METADATA = scanner_metadata("jwt")
 
 
 def scan_jwt(token):

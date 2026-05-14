@@ -38,11 +38,14 @@ class Finding:
     url: Optional[str] = None
     confidence: str = "Medium"
     status: str = "suspected"
+    verified: bool = False
     response_type: Optional[str] = None
     manual_verification_required: bool = False
     false_positive_risk: str = "Medium"
     cwe_id: Optional[str] = None
     owasp_category: Optional[str] = None
+    scanner: Optional[str] = None
+    safe_check: bool = True
     verification_steps: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
     timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
@@ -82,7 +85,7 @@ def validate_finding(finding):
         finding.severity = "Info"
         finding.confidence = finding.confidence if finding.confidence in ALLOWED_CONFIDENCES else "High"
         finding.manual_verification_required = False
-        return finding
+        return _apply_verified_state(finding)
 
     if finding.severity == "Critical":
         if finding.status != "confirmed" or finding.confidence != "High" or status_only:
@@ -135,6 +138,10 @@ def validate_finding(finding):
             or "valid openapi" in evidence_lower
             or "swagger ui" in evidence_lower
             or "graphql" in evidence_lower
+            or "matched indicators" in evidence_lower
+            or "zip magic" in evidence_lower
+            or "sql indicators" in evidence_lower
+            or "directory listing indicators" in evidence_lower
             or finding.status in {"informational", "false_positive_suppressed"}
         )
         if finding.severity in {"Critical", "High"} and not has_file_signature:
@@ -144,7 +151,7 @@ def validate_finding(finding):
             finding.manual_verification_required = False
             finding.false_positive_risk = "High"
 
-    return finding
+    return _apply_verified_state(finding)
 
 
 def validate_findings(findings):
@@ -172,3 +179,8 @@ def _is_exposure_finding(category_lower, title_lower):
         or "exposed" in title_lower
         or "file exposed" in title_lower
     )
+
+
+def _apply_verified_state(finding):
+    finding.verified = finding.status == "confirmed"
+    return finding
