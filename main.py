@@ -14,18 +14,49 @@ import argparse
 import json
 import sys
 import os
+import re
 import time
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass  # python-dotenv is optional but recommended
 import yaml
+from pathlib import Path
 from urllib.parse import urlparse, urlunparse
 from colorama import init, Fore, Style
 
+from core.auth import (
+    mask_mapping,
+    parse_cookie_string,
+    parse_header_string,
+    parse_multiple_headers,
+    resolve_env_placeholders,
+    validate_auth_config,
+    verify_authentication,
+    json_field_present,
+)
+from core.response_classifier import ResponseType, classify_response
+from core.api_importer import endpoint_dicts, endpoint_paths, import_api_specs
 from core.baseline import build_scan_baselines
 from core.finding import Finding
 from core.http_client import HttpClient
-from core.reporter import save_json_report, save_html_report, print_summary
+from core.reporter import (
+    save_csv_report,
+    save_html_report,
+    save_junit_report,
+    save_json_report,
+    save_markdown_summary,
+    save_sarif_report,
+    print_summary,
+)
+from core.policy_engine import evaluate_policy, parse_fail_on
+from core.retest_tracker import apply_retest_tracking, fixed_fingerprints, load_previous_report
 from core.scanner_registry import SCANNER_METADATA, resolve_active_scanners
 from core.severity_engine import finalize_findings
 from core.utils import discover_api_base_url
+from core.utils import join_url
 from core.verifier import verify_report
 
 from scanners.exposed_files import scan_exposed_files
@@ -35,8 +66,24 @@ from scanners.cookies import scan_cookies
 from scanners.cors import scan_cors
 from scanners.methods import scan_methods
 from scanners.http_put_detection import scan_http_put_detection
-from scanners.auth import scan_auth
+from scanners.auth import scan_auth, scan_role_and_idor
+from scanners.ai_security import scan_ai_security
+from scanners.api_inventory import scan_api_inventory
+from scanners.business_logic import scan_business_logic_templates
+from scanners.csp import scan_csp
+from scanners.csrf import scan_csrf
 from scanners.jwt_check import scan_jwt
+from scanners.file_upload_security import scan_file_upload_security
+from scanners.graphql import scan_graphql
+from scanners.mass_assignment import scan_mass_assignment
+from scanners.resource_consumption import scan_resource_consumption
+from scanners.response_diff import scan_response_diff
+from scanners.authorization_matrix import scan_authorization_matrix
+from scanners.race_condition import scan_race_condition_templates
+from scanners.sensitive_api_response import scan_sensitive_api_responses
+from scanners.session_lifecycle import scan_session_lifecycle
+from scanners.ssrf import scan_ssrf
+from scanners.websocket import scan_websocket
 from scanners.xss_reflection import scan_xss_reflection
 from scanners.error_leakage import scan_error_leakage
 from scanners.js_secrets import scan_js_secrets
@@ -105,9 +152,10 @@ def print_scanner_list(active_scanners):
 def run_scanner(name, label, func, *args, **kwargs):
     print(f"  {Fore.BLUE}>{Style.RESET_ALL} Scanning: {label}...", end="", flush=True)
     start = time.time()
+    client = _extract_client(args)
     try:
         results = func(*args, **kwargs)
-        results = _tag_scanner_findings(name, results)
+        results = _tag_scanner_findings(name, results, client)
         elapsed = time.time() - start
         count = len(results)
         if count > 0:
@@ -135,7 +183,7 @@ def run_scanner(name, label, func, *args, **kwargs):
         )]
 
 
-def _tag_scanner_findings(name, findings):
+def _tag_scanner_findings(name, findings, client=None):
     metadata = SCANNER_METADATA.get(name, {})
     safe_check = metadata.get("risk_level") != "aggressive"
     for finding in findings or []:
@@ -144,7 +192,17 @@ def _tag_scanner_findings(name, findings):
             finding.scanner = name
         if not had_scanner or getattr(finding, "safe_check", None) is None:
             finding.safe_check = safe_check
+        if client is not None and not (getattr(finding, "metadata", {}) or {}).get("preserve_auth_profile"):
+            finding.auth_profile = getattr(client, "auth_profile_name", "anonymous")
+            finding.authenticated = bool(getattr(client, "authenticated", False))
     return findings or []
+
+
+def _extract_client(args):
+    for arg in args or []:
+        if hasattr(arg, "request") and hasattr(arg, "auth_profile_name"):
+            return arg
+    return None
 
 
 def print_discovered_targets(targets):
@@ -245,33 +303,734 @@ def _same_url(left, right):
     return left.rstrip("/") == right.rstrip("/")
 
 
-def main():
-    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
-    init()  # Initialize colorama
+def _env_bool(name):
+    value = os.environ.get(name)
+    if value is None:
+        return None
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
-    parser = argparse.ArgumentParser(
-        description="WebTester authorized web security scanner",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  python main.py --url https://example.com --profile passive
-  python main.py --url https://example.com --profile passive --discover-subdomains
-  python main.py --url https://example.com --profile standard
-  python main.py --url https://example.com --profile aggressive --i-have-permission
-  python main.py --config config.yaml
-  python main.py --config config.yaml --scanners headers,cookies,cors
-  python main.py --config config.yaml --scanners frontend_code --code-path .
-  python main.py --config config.yaml --scanners external_tools --run-external-tools
-  python main.py --config config.yaml --output html
-  python main.py --config config.yaml --list-scanners
-        """
+
+def _first_value(*values):
+    for value in values:
+        if value is not None and value != "":
+            return value
+    return None
+
+
+def _split_csv(value):
+    if not value:
+        return []
+    if isinstance(value, list):
+        return [str(item).strip() for item in value if str(item).strip()]
+    return [part.strip() for part in str(value).split(",") if part.strip()]
+
+
+def _profile_headers(profile):
+    headers = profile.get("headers", {}) if profile else {}
+    if isinstance(headers, dict):
+        return dict(headers)
+    if isinstance(headers, list):
+        return parse_multiple_headers(headers)
+    if isinstance(headers, str) and headers.strip():
+        return parse_header_string(headers)
+    return {}
+
+
+def _profile_cookies(profile):
+    cookies = profile.get("cookies", {}) if profile else {}
+    if isinstance(cookies, dict):
+        return dict(cookies)
+    if isinstance(cookies, str):
+        return parse_cookie_string(cookies)
+    return {}
+
+
+def _build_auth_material(config, args):
+    auth_cfg = config.get("auth", {}) or {}
+    profiles = config.get("auth_profiles", {}) or {}
+    target_cfg = config.get("target", {}) or {}
+
+    profile_name = _first_value(
+        args.auth_profile,
+        os.environ.get("WEBTESTER_AUTH_PROFILE"),
+        auth_cfg.get("profile"),
+        "anonymous",
     )
+    profile = profiles.get(profile_name, {}) or {}
+
+    auth_headers = _profile_headers(profile)
+    auth_cookies = _profile_cookies(profile)
+
+    legacy_header = auth_cfg.get("header")
+    if legacy_header:
+        auth_headers.update(parse_header_string(legacy_header))
+    if auth_cfg.get("bearer_token") and "Authorization" not in auth_headers:
+        auth_headers["Authorization"] = f"Bearer {auth_cfg.get('bearer_token')}"
+    if auth_cfg.get("cookie"):
+        auth_cookies.update(parse_cookie_string(auth_cfg.get("cookie")))
+
+    env_header = os.environ.get("WEBTESTER_AUTH_HEADER")
+    env_headers = os.environ.get("WEBTESTER_AUTH_HEADERS")
+    if env_header or env_headers:
+        env_values = []
+        if env_header:
+            env_values.append(env_header)
+        if env_headers:
+            env_values.extend([part for part in env_headers.splitlines() if part.strip()])
+        auth_headers = parse_multiple_headers(env_values)
+
+    env_cookie = os.environ.get("WEBTESTER_COOKIE")
+    if env_cookie:
+        auth_cookies = parse_cookie_string(env_cookie)
+
+    if args.auth_header:
+        auth_headers = parse_multiple_headers(args.auth_header)
+    if args.cookie:
+        auth_cookies = parse_cookie_string(args.cookie)
+
+    auth_headers = {key: value for key, value in auth_headers.items() if str(value).strip()}
+    auth_cookies = {key: value for key, value in auth_cookies.items() if str(value).strip()}
+
+    allowed_domains = _split_csv(_first_value(
+        os.environ.get("WEBTESTER_ALLOWED_AUTH_DOMAINS"),
+        target_cfg.get("allowed_auth_domains"),
+    ))
+
+    return profile_name, auth_headers, auth_cookies, allowed_domains
+
+
+def _auth_material_for_profile(config, profile_name):
+    profiles = config.get("auth_profiles", {}) or {}
+    aliases = {
+        "normal_user": "normal_user_1",
+        "second_user": "normal_user_2",
+    }
+    profile = profiles.get(profile_name)
+    if profile is None:
+        profile = profiles.get(aliases.get(profile_name, ""), {}) or {}
+    headers = {key: value for key, value in _profile_headers(profile).items() if str(value).strip()}
+    cookies = {key: value for key, value in _profile_cookies(profile).items() if str(value).strip()}
+    return headers, cookies
+
+
+def _make_client(scanner_cfg, profile_name, auth_headers, auth_cookies, allowed_auth_domains,
+                 allow_state_changing_requests, safe_mode):
+    return HttpClient(
+        timeout=scanner_cfg.get("timeout", 10),
+        delay_seconds=scanner_cfg.get("delay_seconds", 0.5),
+        user_agent=scanner_cfg.get("user_agent", "WebTester/2.0"),
+        max_retries=scanner_cfg.get("max_retries", 2),
+        verify_ssl=scanner_cfg.get("verify_ssl", True),
+        auth_headers=auth_headers,
+        auth_cookies=auth_cookies,
+        allowed_auth_domains=allowed_auth_domains,
+        auth_profile_name=profile_name,
+        allow_state_changing_requests=allow_state_changing_requests,
+        safe_mode=safe_mode,
+    )
+
+
+def _make_profile_clients(config, scanner_cfg, allowed_auth_domains, allow_state_changing_requests, safe_mode):
+    clients = {}
+    for profile_name in ("anonymous", "normal_user_1", "normal_user_2", "admin_user", "normal_user", "second_user"):
+        headers, cookies = _auth_material_for_profile(config, profile_name)
+        if profile_name != "anonymous" and not headers and not cookies:
+            continue
+        clients[profile_name] = _make_client(
+            scanner_cfg,
+            profile_name,
+            headers,
+            cookies,
+            allowed_auth_domains,
+            allow_state_changing_requests,
+            safe_mode,
+        )
+    return clients
+
+
+def _available_auth_profile_names(config, selected_profile):
+    names = []
+    for profile_name in ("anonymous", "normal_user_1", "normal_user_2", "admin_user"):
+        if profile_name == "anonymous":
+            names.append(profile_name)
+            continue
+        headers, cookies = _auth_material_for_profile(config, profile_name)
+        if headers or cookies:
+            names.append(profile_name)
+    if selected_profile and selected_profile not in names:
+        names.append(selected_profile)
+    return names
+
+
+def _auth_scan_metadata(auth_enabled, auth_profile_name, auth_headers, auth_cookies,
+                        allowed_auth_domains, auth_verification_status,
+                        allow_state_changing_requests, safe_mode):
+    return {
+        "authenticated_scan_enabled": bool(auth_enabled and (auth_headers or auth_cookies)),
+        "auth_profiles_used": auth_profile_name if isinstance(auth_profile_name, list) else [auth_profile_name],
+        "auth_verification_status": auth_verification_status,
+        "credentials_redacted": True,
+        "state_changing_requests_enabled": bool(allow_state_changing_requests),
+        "safe_mode": bool(safe_mode),
+        "allowed_auth_domains": list(allowed_auth_domains or []),
+        "csrf_context": _csrf_context(auth_headers, auth_cookies, allow_state_changing_requests),
+    }
+
+
+def _csrf_context(auth_headers, auth_cookies, allow_state_changing_requests):
+    has_cookie_auth = bool(auth_cookies)
+    auth_header_value = " ".join(str(value).lower() for value in (auth_headers or {}).values())
+    has_bearer = "bearer " in auth_header_value
+    if has_cookie_auth and allow_state_changing_requests:
+        return "cookie_auth_state_changes_enabled_check_csrf_indicators"
+    if has_cookie_auth:
+        return "cookie_auth_present_state_changes_disabled"
+    if has_bearer:
+        return "bearer_token_auth_csrf_risk_lower_without_cookies"
+    return "anonymous_or_no_auth_credentials"
+
+
+def _masked_authorization_header(auth_headers):
+    for key, value in (auth_headers or {}).items():
+        if str(key).lower() == "authorization":
+            return mask_mapping({key: value}).get(str(key), "[REDACTED]")
+    return None
+
+
+def _masked_cookie_summary(auth_cookies):
+    masked = mask_mapping(auth_cookies or {})
+    if not masked:
+        return None
+    return "; ".join(f"{key}={value}" for key, value in masked.items())
+
+
+def _print_check_auth_failure(reason):
+    print(f"Auth verification FAILED: {reason}")
+    sys.exit(3)
+
+
+def run_check_auth(config, args, frontend_url, api_base_url, scanner_cfg, auth_cfg,
+                   auth_profile_name, auth_headers, auth_cookies, allowed_auth_domains,
+                   allow_state_changing_requests, safe_mode):
+    print("Auth configuration check")
+    print(f"frontend_url: {frontend_url}")
+    print(f"api_base_url: {api_base_url}")
+    print(f"Selected auth profile: {auth_profile_name}")
+    print(f"Allowed auth domains: {list(allowed_auth_domains or [])}")
+
+    verify_endpoint = auth_cfg.get("verify_endpoint", "")
+    verify_url = join_url(api_base_url, verify_endpoint) if api_base_url else ""
+    print(f"Final verify URL: {verify_url}")
+
+    masked_auth = _masked_authorization_header(auth_headers)
+    if masked_auth:
+        print(f"Auth header present: Yes, redacted ({masked_auth})")
+    else:
+        print("Auth header present: No")
+
+    masked_cookies = _masked_cookie_summary(auth_cookies)
+    if masked_cookies:
+        print(f"Cookie present: Yes, redacted ({masked_cookies})")
+    else:
+        print("Cookie present: No")
+
+    auth_enabled = bool(auth_cfg.get("enabled", False) and auth_profile_name != "anonymous" and (auth_headers or auth_cookies))
+    auth_validation_errors = validate_auth_config({
+        **config,
+        "auth": {**auth_cfg, "profile": auth_profile_name},
+    }) if auth_cfg.get("enabled", False) else []
+    if not frontend_url:
+        _print_check_auth_failure("target.frontend_url or target.base_url is not configured")
+    if not api_base_url:
+        _print_check_auth_failure("target.api_base_url is not configured")
+    if not auth_cfg.get("enabled", False):
+        _print_check_auth_failure("auth.enabled is false")
+    if auth_profile_name == "anonymous":
+        _print_check_auth_failure("selected auth profile is anonymous")
+    if not auth_headers and not auth_cookies:
+        _print_check_auth_failure("selected auth profile has no Authorization header or cookies")
+    if auth_validation_errors:
+        _print_check_auth_failure("; ".join(auth_validation_errors))
+    if not verify_endpoint:
+        _print_check_auth_failure("auth.verify_endpoint is not configured")
+
+    client = _make_client(
+        scanner_cfg,
+        auth_profile_name,
+        auth_headers,
+        auth_cookies,
+        allowed_auth_domains,
+        allow_state_changing_requests,
+        safe_mode,
+    )
+
+    response = client.request("GET", verify_url, headers={"Accept": "application/json"})
+    if response is None:
+        _print_check_auth_failure("no response from auth verification endpoint")
+
+    classification = classify_response(response)
+    response_type = classification.get("type")
+    content_type = response.headers.get("Content-Type", "")
+    print(f"Status code: {response.status_code}")
+    print(f"Content-Type: {content_type}")
+    print(f"Response type: {response_type}")
+
+    expected_status = int(auth_cfg.get("expected_status", 200) or 200)
+    if response.status_code == expected_status:
+        print(f"expected_status: passed ({expected_status})")
+    else:
+        _print_check_auth_failure(f"expected_status failed: expected HTTP {expected_status}, got {response.status_code}")
+
+    if response_type != ResponseType.JSON_API:
+        _print_check_auth_failure(f"expected JSON API response, got {response_type}")
+
+    try:
+        parsed = response.json()
+    except ValueError:
+        _print_check_auth_failure("response body is not valid JSON")
+
+    expected_fields = auth_cfg.get("expected_json_fields", []) or []
+    missing_fields = [field for field in expected_fields if not json_field_present(parsed, field)]
+    if missing_fields:
+        _print_check_auth_failure(f"missing expected JSON field(s): {', '.join(missing_fields)}")
+    if expected_fields:
+        print(f"expected_json_fields: passed ({', '.join(expected_fields)})")
+    else:
+        print("expected_json_fields: skipped (none configured)")
+
+    print("Auth verification PASSED")
+    sys.exit(0)
+
+
+def run_check_config(raw_config, config, args, frontend_url, api_base_url, scanner_cfg,
+                     auth_cfg, api_cfg, auth_profile_name, auth_headers, auth_cookies,
+                     allowed_auth_domains, allow_state_changing_requests, safe_mode):
+    failures = []
+    warnings = []
+
+    client = _make_client(
+        scanner_cfg,
+        auth_profile_name,
+        auth_headers if auth_headers or auth_cookies else {},
+        auth_cookies,
+        allowed_auth_domains,
+        allow_state_changing_requests,
+        safe_mode,
+    )
+
+    print("Configuration check")
+
+    frontend_status = _check_reachable(client, frontend_url, use_auth=False)
+    _print_check_line("Frontend URL", frontend_status["ok"], frontend_status["detail"])
+    if not frontend_status["ok"]:
+        failures.append(f"frontend_url is not reachable: {frontend_status['detail']}")
+
+    api_status = _check_reachable(client, api_base_url, headers={"Accept": "application/json"}, use_auth=False)
+    _print_check_line("API Base URL", api_status["ok"], api_status["detail"])
+    if not api_status["ok"]:
+        failures.append(f"api_base_url is not reachable: {api_status['detail']}")
+
+    auth_profile_ok = auth_profile_name in (config.get("auth_profiles", {}) or {})
+    _print_check_line("Auth profile", auth_profile_ok, auth_profile_name)
+    if auth_cfg.get("enabled", False) and not auth_profile_ok:
+        failures.append(f"auth profile '{auth_profile_name}' is not defined under auth_profiles")
+
+    masked_auth = _masked_authorization_header(auth_headers)
+    if masked_auth:
+        print(f"Authorization header: present, redacted ({masked_auth})")
+    else:
+        print("Authorization header: not present")
+        if auth_cfg.get("enabled", False) and auth_profile_name != "anonymous" and not auth_cookies:
+            failures.append(f"auth profile '{auth_profile_name}' has no Authorization header or cookies")
+
+    masked_cookies = _masked_cookie_summary(auth_cookies)
+    if masked_cookies:
+        print(f"Cookie: present, redacted ({masked_cookies})")
+    else:
+        print("Cookie: not present")
+
+    domains_ok, domain_issues = _validate_allowed_auth_domains(allowed_auth_domains, api_base_url)
+    _print_check_line("Allowed auth domains", domains_ok, "OK" if domains_ok else "; ".join(domain_issues))
+    if not domains_ok:
+        failures.extend(domain_issues)
+
+    missing_env = _missing_required_env_placeholders(raw_config, auth_profile_name, config.get("authorization_matrix", {}).get("enabled", False))
+    if missing_env:
+        _print_check_line("Env variables", False, ", ".join(f"{item['var']} ({item['path']})" for item in missing_env))
+        failures.append("missing required environment variable(s): " + ", ".join(sorted({item["var"] for item in missing_env})))
+    else:
+        _print_check_line("Env variables", True, "OK")
+
+    duplicate_issues = _duplicate_api_prefix_issues(config, api_base_url)
+    if duplicate_issues:
+        print("API path prefixes: FAILED")
+        for issue in duplicate_issues:
+            print(f"  - {issue['section']}: {issue['path']}")
+        print(f"  api_base_url already contains {urlparse(api_base_url).path.rstrip('/')}, but endpoint also starts with that prefix.")
+        print(f"  This may create duplicate API paths. Suggested fix: use {duplicate_issues[0]['suggested']} instead of {duplicate_issues[0]['path']}.")
+        failures.append("one or more endpoints duplicate the api_base_url path prefix")
+    else:
+        _print_check_line("API path prefixes", True, "OK")
+
+    _print_check_line("Safe mode", bool(safe_mode), "ON" if safe_mode else "OFF")
+    if not safe_mode:
+        failures.append("scanner.safe_mode should be enabled for normal product use")
+
+    reports_status = _check_reports_writable()
+    _print_check_line("Reports folder", reports_status["ok"], reports_status["detail"])
+    if not reports_status["ok"]:
+        failures.append(f"reports folder is not writable: {reports_status['detail']}")
+
+    endpoint_results = _classify_configured_endpoints(client, api_base_url, config, api_cfg)
+    if endpoint_results:
+        print("Endpoint validation:")
+        for result in endpoint_results:
+            marker = "OK" if result["valid_api"] else "WARN"
+            print(f"  {result['path']} -> {result['response_type']} ({result['status_code']}) {marker}")
+            if result.get("reason"):
+                print(f"    {result['reason']}")
+            if not result["valid_api"]:
+                warnings.append(f"{result['path']} classified as {result['response_type']} with HTTP {result['status_code']}")
+    else:
+        print("Endpoint validation: skipped (no configured GET/HEAD endpoints)")
+
+    if warnings:
+        print("Warnings:")
+        for warning in warnings:
+            print(f"  - {warning}")
+
+    if failures:
+        print("Config status: FAILED")
+        for failure in failures:
+            print(f"  - {failure}")
+        sys.exit(3)
+
+    print("Config status: PASSED")
+    sys.exit(0)
+
+
+def _print_check_line(label, ok, detail=""):
+    status = "OK" if ok else "FAILED"
+    suffix = f" ({detail})" if detail else ""
+    print(f"{label}: {status}{suffix}")
+
+
+def _check_reachable(client, url, headers=None, use_auth=False):
+    if not url:
+        return {"ok": False, "detail": "not configured"}
+    response = client.request("GET", url, headers=headers or {}, use_auth=use_auth)
+    if response is None:
+        return {"ok": False, "detail": "no response"}
+    classification = classify_response(response)
+    status_code = getattr(response, "status_code", None)
+    ok = status_code is not None and status_code < 500
+    return {
+        "ok": ok,
+        "detail": f"HTTP {status_code}, {classification.get('type', 'unknown')}",
+        "response": response,
+        "classification": classification,
+    }
+
+
+def _validate_allowed_auth_domains(allowed_auth_domains, api_base_url):
+    issues = []
+    domains = list(allowed_auth_domains or [])
+    if not domains:
+        return False, ["target.allowed_auth_domains is empty"]
+
+    for domain in domains:
+        text = str(domain).strip()
+        parsed = urlparse(text)
+        if parsed.scheme or parsed.path not in ("", text):
+            issues.append(f"allowed_auth_domains entry should be a domain, not a URL: {text}")
+        if not _domain_text_valid(text):
+            issues.append(f"invalid allowed auth domain: {text}")
+
+    api_host = (urlparse(api_base_url).hostname or "").lower()
+    if api_host and not any(_domain_matches(api_host, domain) for domain in domains):
+        issues.append(f"api_base_url host '{api_host}' is not covered by target.allowed_auth_domains")
+
+    return not issues, issues
+
+
+def _domain_text_valid(domain):
+    text = str(domain or "").strip()
+    if not text:
+        return False
+    if "/" in text or ":" in text:
+        return False
+    stripped = text[2:] if text.startswith("*.") else text[1:] if text.startswith(".") else text
+    if stripped == "localhost":
+        return True
+    if re.match(r"^\d{1,3}(?:\.\d{1,3}){3}$", stripped):
+        return all(0 <= int(part) <= 255 for part in stripped.split("."))
+    return bool(re.match(r"^[A-Za-z0-9.-]+$", stripped)) and "." in stripped
+
+
+def _domain_matches(hostname, allowed_domain):
+    allowed = (allowed_domain or "").lower().strip()
+    if not allowed:
+        return False
+    if allowed.startswith("*."):
+        suffix = allowed[1:]
+        return hostname.endswith(suffix) and hostname != allowed[2:]
+    if allowed.startswith("."):
+        return hostname.endswith(allowed)
+    return hostname == allowed
+
+
+def _missing_required_env_placeholders(raw_config, auth_profile_name, matrix_enabled):
+    required_prefixes = [
+        "target.",
+        "auth.",
+        f"auth_profiles.{auth_profile_name}.",
+    ]
+    if matrix_enabled:
+        required_prefixes.extend([
+            "authorization_matrix.variables.",
+            "auth_profiles.normal_user_1.",
+            "auth_profiles.normal_user_2.",
+            "auth_profiles.admin_user.",
+        ])
+
+    missing = []
+    for item in _collect_env_placeholders(raw_config):
+        path = item["path"]
+        if any(path.startswith(prefix) for prefix in required_prefixes) and os.environ.get(item["var"]) is None:
+            missing.append(item)
+    return missing
+
+
+def _collect_env_placeholders(value, path=""):
+    found = []
+    if isinstance(value, str):
+        for match in re.finditer(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}", value):
+            found.append({"path": path, "var": match.group(1)})
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            child_path = f"{path}.{key}" if path else str(key)
+            found.extend(_collect_env_placeholders(item, child_path))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            child_path = f"{path}[{index}]"
+            found.extend(_collect_env_placeholders(item, child_path))
+    return found
+
+
+def _duplicate_api_prefix_issues(config, api_base_url):
+    base_path = urlparse(api_base_url).path.strip("/")
+    if not base_path:
+        return []
+    issues = []
+    for section, path in _configured_endpoint_paths(config):
+        route = str(path or "").strip()
+        if not route.startswith("/"):
+            continue
+        stripped = route.strip("/")
+        if stripped == base_path or stripped.startswith(base_path + "/"):
+            suggested = "/" + stripped[len(base_path):].lstrip("/")
+            issues.append({"section": section, "path": route, "suggested": suggested or "/"})
+    return issues
+
+
+def _configured_endpoint_paths(config):
+    paths = []
+    auth = config.get("auth", {}) or {}
+    if auth.get("verify_endpoint"):
+        paths.append(("auth.verify_endpoint", auth.get("verify_endpoint")))
+    for key in ("protected_endpoints", "admin_endpoints", "second_user_owned_urls"):
+        for path in auth.get(key, []) or []:
+            paths.append((f"auth.{key}", path))
+
+    authorization = config.get("authorization", {}) or {}
+    for path in authorization.get("diff_endpoints", []) or []:
+        paths.append(("authorization.diff_endpoints", path))
+    for path in authorization.get("mass_assignment_endpoints", []) or []:
+        paths.append(("authorization.mass_assignment_endpoints", path))
+
+    for path in (config.get("api", {}) or {}).get("endpoints", []) or []:
+        paths.append(("api.endpoints", path))
+
+    for endpoint in (config.get("authorization_matrix", {}) or {}).get("endpoints", []) or []:
+        if isinstance(endpoint, dict):
+            paths.append(("authorization_matrix.endpoints", endpoint.get("path")))
+
+    for section in ("csrf", "resource_consumption", "file_upload", "graphql"):
+        cfg = config.get(section, {}) or {}
+        for key in ("endpoints", "state_changing_endpoints", "upload_endpoints", "paths"):
+            for path in cfg.get(key, []) or []:
+                paths.append((f"{section}.{key}", path))
+    return paths
+
+
+def _classify_configured_endpoints(client, api_base_url, config, api_cfg):
+    candidates = []
+    seen = set()
+    matrix_variables = (config.get("authorization_matrix", {}) or {}).get("variables", {}) or {}
+    for section, path in _configured_endpoint_paths({**config, "api": api_cfg}):
+        if not path or str(path).startswith("http"):
+            continue
+        method = _endpoint_method(config, section, path)
+        if method not in {"GET", "HEAD"}:
+            continue
+        if _endpoint_path_missing_variables(str(path), matrix_variables):
+            continue
+        resolved_path = _resolve_endpoint_variables(str(path), matrix_variables)
+        if "{" in resolved_path or "}" in resolved_path:
+            continue
+        key = (method, resolved_path)
+        if key in seen:
+            continue
+        seen.add(key)
+        candidates.append((method, resolved_path))
+
+    results = []
+    for method, path in candidates[:25]:
+        url = join_url(api_base_url, path)
+        response = client.request(method, url, headers={"Accept": "application/json"})
+        if response is None:
+            results.append({
+                "path": path,
+                "method": method,
+                "status_code": None,
+                "response_type": "no_response",
+                "valid_api": False,
+                "reason": "No response from endpoint.",
+            })
+            continue
+        classification = classify_response(response)
+        response_type = classification.get("type", ResponseType.UNKNOWN)
+        valid_api = (
+            response_type in {ResponseType.UNAUTHORIZED, ResponseType.FORBIDDEN}
+            or (response_type == ResponseType.JSON_API and response.status_code < 400)
+        )
+        results.append({
+            "path": path,
+            "method": method,
+            "status_code": response.status_code,
+            "response_type": response_type,
+            "valid_api": valid_api,
+            "reason": _endpoint_classification_reason(response_type, response.status_code),
+        })
+    return results
+
+
+def _endpoint_method(config, section, path):
+    if section == "authorization_matrix.endpoints":
+        for endpoint in (config.get("authorization_matrix", {}) or {}).get("endpoints", []) or []:
+            if isinstance(endpoint, dict) and endpoint.get("path") == path:
+                return str(endpoint.get("method", "GET")).upper()
+    return "GET"
+
+
+def _resolve_endpoint_variables(path, variables):
+    resolved = path
+    for key, value in (variables or {}).items():
+        resolved = resolved.replace("{" + key + "}", str(value))
+    return resolved
+
+
+def _endpoint_path_missing_variables(path, variables):
+    for name in re.findall(r"\{([A-Za-z_][A-Za-z0-9_]*)\}", path or ""):
+        value = (variables or {}).get(name)
+        if value is None or str(value).strip() == "":
+            return True
+    return False
+
+
+def _endpoint_classification_reason(response_type, status_code=None):
+    if response_type == ResponseType.JSON_API:
+        if status_code and status_code >= 400:
+            return "JSON API error response; endpoint may be missing or requires a different path/profile."
+        return "Real JSON API response."
+    if response_type in {ResponseType.UNAUTHORIZED, ResponseType.FORBIDDEN}:
+        return "Protected API-style response."
+    if response_type == ResponseType.SPA_FALLBACK:
+        return "SPA fallback returned 200; use the backend API route instead."
+    if response_type == ResponseType.SOFT_404:
+        return "Soft 404 response; endpoint may be invalid."
+    if response_type == ResponseType.LOGIN_PAGE:
+        return "Login page returned instead of API JSON."
+    if response_type == ResponseType.HTML_PAGE:
+        return "HTML page returned instead of API JSON."
+    if response_type == ResponseType.STATIC_ASSET:
+        return "Static asset returned instead of API JSON."
+    return "Endpoint did not classify as a JSON API or protected API response."
+
+
+def _check_reports_writable():
+    try:
+        reports_dir = Path("reports")
+        reports_dir.mkdir(exist_ok=True)
+        test_path = reports_dir / ".webtester_write_test"
+        test_path.write_text("ok", encoding="utf-8")
+        test_path.unlink(missing_ok=True)
+        return {"ok": True, "detail": str(reports_dir.resolve())}
+    except Exception as exc:
+        return {"ok": False, "detail": f"{type(exc).__name__}: {exc}"}
+
+
+def _warn_raw_jwt_in_config(args):
+    """Warn if config.yaml appears to contain raw JWT tokens."""
+    config_path = getattr(args, "config", "config.yaml")
+    try:
+        content = Path(config_path).read_text(encoding="utf-8")
+    except (FileNotFoundError, OSError):
+        return
+    jwt_pattern = re.compile(r'eyJ[A-Za-z0-9_-]{10,}')
+    if jwt_pattern.search(content):
+        print(f"  {Fore.YELLOW}[!] WARNING: {config_path} appears to contain a raw JWT token.{Style.RESET_ALL}")
+        print(f"  {Fore.YELLOW}    Move secrets to .env: python main.py auth add <profile> --bearer <token>{Style.RESET_ALL}")
+
+
+def _handle_subcommand(args):
+    """Route to subcommand handlers. Returns True if a subcommand was handled."""
+    command = getattr(args, "command", None)
+    if command == "setup":
+        from cli.setup import run_setup
+        run_setup()
+        return True
+    if command == "auth":
+        from cli.auth_manager import auth_add, auth_list, auth_remove
+        auth_action = getattr(args, "auth_action", None)
+        if auth_action == "add":
+            auth_add(args.profile_name, bearer=args.bearer, cookie=args.auth_cookie)
+        elif auth_action == "list":
+            auth_list()
+        elif auth_action == "remove":
+            auth_remove(args.profile_name)
+        else:
+            print("Usage: python main.py auth {add,list,remove}")
+        return True
+    if command == "endpoints":
+        endpoints_action = getattr(args, "endpoints_action", None)
+        if endpoints_action == "preview":
+            from cli.endpoints import run_endpoints_preview
+            run_endpoints_preview(args.config)
+        else:
+            print("Usage: python main.py endpoints preview")
+        return True
+    return False
+
+
+def _add_scan_arguments(parser):
+    """Add all scan-related arguments to a parser (shared between main and scan subcommand)."""
     parser.add_argument("--config", default="config.yaml", help="Path to config YAML file")
     parser.add_argument("--url", help="Target URL override. Use only for systems you own or have written permission to test.")
-    parser.add_argument("--profile", default="standard", choices=["passive", "standard", "aggressive"], help="Scan profile to run")
+    parser.add_argument("--api-base-url", help="API base URL override for API/auth scanners")
+    parser.add_argument("--frontend-url", help="Frontend URL override for browser/page scanners")
+    parser.add_argument("--profile", default="standard", choices=["passive", "standard", "aggressive", "full"], help="Scan profile to run")
+    parser.add_argument("--mode", default="scan", choices=["scan", "ci"], help="Run mode. ci defaults to machine-readable outputs and policy failure gates.")
     parser.add_argument("--scanners", default="all", help="Comma-separated list of scanners to run (or 'all')")
-    parser.add_argument("--output", default="both", choices=["json", "html", "both"], help="Report format")
+    parser.add_argument("--output", default="both", choices=["json", "html", "sarif", "md", "csv", "junit", "both", "all"], help="Report format")
     parser.add_argument("--list-scanners", action="store_true", help="List available scanners")
+    parser.add_argument("--cookie", help="Cookie string for authenticated scanning (e.g. 'session=123')")
+    parser.add_argument("--auth-header", action="append", help="Auth header string, repeatable (e.g. 'Authorization: Bearer token')")
+    parser.add_argument("--auth-profile", help="Auth profile to use (anonymous, normal_user, second_user, admin_user)")
+    parser.add_argument("--check-config", action="store_true", help="Validate target, auth, endpoint, and report configuration before scanning")
+    parser.add_argument("--check-auth", action="store_true", help="Verify configured authentication and exit before scanning")
+    parser.add_argument("--allow-state-changing-requests", action="store_true", help="Allow POST/PUT/PATCH requests in scanners that use them")
+    parser.add_argument("--safe-mode", action=argparse.BooleanOptionalAction, default=None, help="Enable safe request controls (default: enabled)")
     parser.add_argument("--verify-report", help="Safely re-run evidence checks for findings in an existing JSON report")
     parser.add_argument("--verify-index", type=int, help="Only verify one finding index from --verify-report")
     parser.add_argument("--code-path", help="Local frontend/backend code path for the frontend_code scanner")
@@ -282,7 +1041,79 @@ Examples:
     parser.add_argument("--include-external-linked", action="store_true", help="Include external API-like domains found in frontend code")
     parser.add_argument("--max-js-files", type=int, help="Maximum same-origin JavaScript files to parse for backend discovery")
     parser.add_argument("--max-discovered-targets", type=int, help="Maximum discovered backend/API targets to keep and report")
+    parser.add_argument("--api-spec", action="append", help="Import OpenAPI/Swagger, Postman collection, HAR, or Burp request export")
+    parser.add_argument("--fail-on", help="CI policy gate, e.g. 'Critical,High confirmed'")
+    parser.add_argument("--previous-report", help="Previous WebTester JSON report for retest/fix tracking")
+    parser.add_argument("--fix-owner", help="Default fix owner to stamp on new findings")
+
+
+def main():
+    os.environ.setdefault("PYTHONIOENCODING", "utf-8")
+    init()  # Initialize colorama
+
+    parser = argparse.ArgumentParser(
+        description="WebTester authorized web security scanner",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  python main.py setup
+  python main.py auth add normal_user_1 --bearer "<token>"
+  python main.py auth list
+  python main.py --check-auth
+  python main.py scan --profile standard
+  python main.py scan --profile full --i-have-permission
+  python main.py endpoints preview
+  python main.py --config config.yaml --scanners headers,cookies,cors
+  python main.py --config config.yaml --check-config
+  python main.py --config config.yaml --list-scanners
+        """
+    )
+
+    subparsers = parser.add_subparsers(dest="command")
+
+    # setup subcommand
+    subparsers.add_parser("setup", help="Interactive setup wizard")
+
+    # auth subcommand
+    auth_parser = subparsers.add_parser("auth", help="Manage auth credentials")
+    auth_sub = auth_parser.add_subparsers(dest="auth_action")
+
+    auth_add_parser = auth_sub.add_parser("add", help="Add auth credentials for a profile")
+    auth_add_parser.add_argument("profile_name", help="Profile name (e.g. normal_user_1, admin_user)")
+    auth_add_parser.add_argument("--bearer", help="Bearer token value")
+    auth_add_parser.add_argument("--cookie", dest="auth_cookie", help="Cookie string (e.g. 'sessionid=abc; csrftoken=xyz')")
+
+    auth_sub.add_parser("list", help="List configured auth profiles")
+
+    auth_remove_parser = auth_sub.add_parser("remove", help="Remove auth credentials for a profile")
+    auth_remove_parser.add_argument("profile_name", help="Profile name to remove")
+
+    # endpoints subcommand
+    endpoints_parser = subparsers.add_parser("endpoints", help="Endpoint utilities")
+    endpoints_parser.add_argument("--config", default="config.yaml", help="Path to config YAML file")
+    endpoints_sub = endpoints_parser.add_subparsers(dest="endpoints_action")
+    endpoints_sub.add_parser("preview", help="Preview resolved endpoint URLs")
+
+    # scan subcommand (also the default when no subcommand is given)
+    scan_parser = subparsers.add_parser("scan", help="Run security scan")
+    _add_scan_arguments(scan_parser)
+
+    # Add scan arguments to the root parser too for backward compatibility.
+    _add_scan_arguments(parser)
+
     args = parser.parse_args()
+
+    # Route to subcommand handlers.
+    if _handle_subcommand(args):
+        sys.exit(0)
+
+    # Warn if config.yaml contains raw JWT-looking strings.
+    _warn_raw_jwt_in_config(args)
+
+    if args.mode == "ci" and args.output == "both":
+        args.output = "all"
+    if args.mode == "ci" and not args.fail_on:
+        args.fail_on = "Critical,High confirmed"
 
     print_banner()
 
@@ -292,11 +1123,22 @@ Examples:
             print(f"    {Fore.GREEN}{key:25s}{Style.RESET_ALL} {meta['name']} [{meta['risk_level']}/{meta['scan_type']}]")
         sys.exit(0)
 
-    config = load_config(args.config)
+    raw_config = load_config(args.config)
+    config = resolve_env_placeholders(raw_config)
 
     target_cfg = config["target"]
-    frontend_url = (args.url or target_cfg.get("frontend_url") or target_cfg.get("base_url")).rstrip("/")
-    configured_api_base_url = "" if args.url else (target_cfg.get("api_base_url") or "").rstrip("/")
+    frontend_url = (_first_value(
+        args.frontend_url,
+        args.url,
+        os.environ.get("WEBTESTER_FRONTEND_URL"),
+        target_cfg.get("frontend_url"),
+        target_cfg.get("base_url"),
+    ) or "").rstrip("/")
+    configured_api_base_url = (_first_value(
+        args.api_base_url,
+        os.environ.get("WEBTESTER_API_BASE_URL"),
+        "" if args.url and not args.api_base_url else target_cfg.get("api_base_url"),
+    ) or "").rstrip("/")
     api_base_url = configured_api_base_url
     scanner_cfg = config.get("scanner", {})
     auth_cfg = config.get("auth", {})
@@ -304,12 +1146,78 @@ Examples:
     api_cfg = config.get("api", {})
     codebase_cfg = config.get("codebase", {})
     external_tools_cfg = config.get("external_tools", {})
+    api_import_cfg = config.get("api_import", {})
+    imported_api_specs = import_api_specs((args.api_spec or []) + (api_import_cfg.get("files") or []))
+    imported_get_paths = endpoint_paths(imported_api_specs, methods={"GET"})
+    imported_all_paths = endpoint_paths(imported_api_specs)
+    if imported_api_specs:
+        api_cfg["endpoints"] = sorted(set((api_cfg.get("endpoints") or []) + imported_get_paths))
+        print(f"  {Fore.WHITE}API imports:{Style.RESET_ALL} {len(imported_api_specs)} endpoint definition(s) loaded")
+    allow_state_changing_requests = bool(
+        args.allow_state_changing_requests
+        or _env_bool("WEBTESTER_ALLOW_STATE_CHANGING_REQUESTS")
+        or scanner_cfg.get("allow_state_changing_requests", False)
+    )
+    env_safe_mode = _env_bool("WEBTESTER_SAFE_MODE")
+    safe_mode = args.safe_mode if args.safe_mode is not None else (
+        env_safe_mode if env_safe_mode is not None else scanner_cfg.get("safe_mode", True)
+    )
+
+    auth_profile_name, auth_headers, auth_cookies, allowed_auth_domains = _build_auth_material(config, args)
+    auth_enabled = bool(auth_cfg.get("enabled", False) and auth_profile_name != "anonymous" and (auth_headers or auth_cookies))
+
+    if args.check_config:
+        run_check_config(
+            raw_config,
+            config,
+            args,
+            frontend_url,
+            api_base_url,
+            scanner_cfg,
+            auth_cfg,
+            api_cfg,
+            auth_profile_name,
+            auth_headers,
+            auth_cookies,
+            allowed_auth_domains,
+            allow_state_changing_requests,
+            safe_mode,
+        )
+
+    if args.check_auth:
+        run_check_auth(
+            config,
+            args,
+            frontend_url,
+            api_base_url,
+            scanner_cfg,
+            auth_cfg,
+            auth_profile_name,
+            auth_headers,
+            auth_cookies,
+            allowed_auth_domains,
+            allow_state_changing_requests,
+            safe_mode,
+        )
 
     print(f"  {Fore.WHITE}Frontend:{Style.RESET_ALL} {Fore.YELLOW}{frontend_url}{Style.RESET_ALL}")
     print(f"  {Fore.WHITE}Profile:{Style.RESET_ALL}  {args.profile}")
+    print(f"  {Fore.WHITE}Auth profile:{Style.RESET_ALL} {auth_profile_name} ({'enabled' if auth_enabled else 'not enabled'})")
     print(f"  {Fore.YELLOW}Authorization:{Style.RESET_ALL} Scan only systems you own or have written permission to test.")
+    if allow_state_changing_requests:
+        print(f"  {Fore.YELLOW}[!] State-changing scanner requests are enabled. DELETE is still blocked unless a scanner explicitly requires it and safe controls allow it.{Style.RESET_ALL}")
     print(f"  {Fore.WHITE}Delay:{Style.RESET_ALL}   {scanner_cfg.get('delay_seconds', 0.5)}s between requests")
     print(f"  {Fore.WHITE}Timeout:{Style.RESET_ALL} {scanner_cfg.get('timeout', 10)}s per request")
+
+    auth_validation_errors = validate_auth_config({
+        **config,
+        "auth": {**auth_cfg, "profile": auth_profile_name},
+    }) if auth_enabled else []
+    if auth_validation_errors:
+        print(f"\n  {Fore.RED}Invalid auth configuration:{Style.RESET_ALL}")
+        for error in auth_validation_errors:
+            print(f"    - {error}")
+        sys.exit(3)
 
     selection = resolve_active_scanners(
         requested=args.scanners,
@@ -332,12 +1240,14 @@ Examples:
 
     print_scanner_list(active_scanners)
 
-    client = HttpClient(
-        timeout=scanner_cfg.get("timeout", 10),
-        delay_seconds=scanner_cfg.get("delay_seconds", 0.5),
-        user_agent=scanner_cfg.get("user_agent", "WebTester/2.0"),
-        max_retries=scanner_cfg.get("max_retries", 2),
-        verify_ssl=scanner_cfg.get("verify_ssl", True),
+    client = _make_client(
+        scanner_cfg,
+        auth_profile_name,
+        auth_headers if auth_enabled else {},
+        auth_cookies if auth_enabled else {},
+        allowed_auth_domains,
+        allow_state_changing_requests,
+        safe_mode,
     )
 
     if args.verify_report:
@@ -346,6 +1256,7 @@ Examples:
         sys.exit(0)
 
     findings = []
+    authorization_matrix_results = []
     total_start = time.time()
     discovered_targets = []
     backend_discovery_cfg = config.get("backend_discovery", {})
@@ -368,7 +1279,7 @@ Examples:
                 max_js_files=max_js_files,
                 max_discovered_targets=max_discovered_targets,
             )
-            findings += _tag_scanner_findings("backend_discovery", discovery_findings)
+            findings += _tag_scanner_findings("backend_discovery", discovery_findings, client)
             print_discovered_targets(discovered_targets)
         except Exception as e:
             print(f"  {Fore.RED}[X] Backend/API discovery failed: {e}{Style.RESET_ALL}")
@@ -393,7 +1304,7 @@ Examples:
         api_base_url = discovered_api_base
         api_base_confirmed = True
         print(f"  {Fore.WHITE}API Base:{Style.RESET_ALL} {Fore.YELLOW}{api_base_url}{Style.RESET_ALL} (auto-discovered)")
-    if not api_base_url and any(s in active_scanners for s in ["auth", "api_discovery", "injection", "error_leakage", "rate_limit", "directory_traversal", "spring_cloud_config_exposure"]):
+    if not api_base_url and any(s in active_scanners for s in ["auth", "api_discovery", "api_inventory", "ssrf", "sensitive_api_response", "response_diff", "authorization_matrix", "session_lifecycle", "csrf", "resource_consumption", "graphql", "mass_assignment", "file_upload", "injection", "error_leakage", "rate_limit", "directory_traversal", "spring_cloud_config_exposure"]):
         print(f"  {Fore.WHITE}API Base:{Style.RESET_ALL} discovering from frontend bundles...")
         discovered = discover_api_base_url(
             client,
@@ -413,6 +1324,63 @@ Examples:
     else:
         api_base_url = frontend_url
 
+    auth_verification_status = {"status": "skipped", "reason": "authenticated scanning is not enabled"}
+    if auth_enabled:
+        auth_verification_status = verify_authentication(
+            client,
+            api_base_url,
+            auth_cfg.get("verify_endpoint", ""),
+            auth_cfg.get("expected_status", 200),
+            auth_cfg.get("expected_json_fields", []),
+        )
+        if auth_verification_status.get("status") != "passed":
+            print(f"  {Fore.RED}[!] Auth verification failed:{Style.RESET_ALL} {auth_verification_status.get('reason')}")
+            print("  Authenticated scan disabled to avoid false security findings with invalid or expired credentials.")
+            auth_enabled = False
+            client = _make_client(
+                scanner_cfg,
+                "anonymous",
+                {},
+                {},
+                allowed_auth_domains,
+                allow_state_changing_requests,
+                safe_mode,
+            )
+        else:
+            print(f"  {Fore.GREEN}[OK] Auth verification passed{Style.RESET_ALL} ({auth_profile_name})")
+
+    profile_clients = _make_profile_clients(
+        config,
+        scanner_cfg,
+        allowed_auth_domains,
+        allow_state_changing_requests,
+        safe_mode,
+    )
+    if auth_enabled:
+        profile_statuses = {}
+        verified_clients = {}
+        for profile_name, profile_client in profile_clients.items():
+            if profile_name == "anonymous":
+                verified_clients[profile_name] = profile_client
+                profile_statuses[profile_name] = {"status": "skipped", "reason": "anonymous profile"}
+                continue
+            status = verify_authentication(
+                profile_client,
+                api_base_url,
+                auth_cfg.get("verify_endpoint", ""),
+                auth_cfg.get("expected_status", 200),
+                auth_cfg.get("expected_json_fields", []),
+            )
+            profile_statuses[profile_name] = status
+            if status.get("status") == "passed":
+                verified_clients[profile_name] = profile_client
+            else:
+                print(f"  {Fore.YELLOW}[!] Auth profile skipped:{Style.RESET_ALL} {profile_name} ({status.get('reason')})")
+        profile_clients = verified_clients
+        auth_verification_status = {"selected": auth_verification_status, "profiles": profile_statuses}
+    else:
+        profile_clients = {"anonymous": profile_clients.get("anonymous") or client}
+
     print(f"{Fore.CYAN}{'-' * 60}{Style.RESET_ALL}")
     print(f"  {Fore.WHITE}Starting scan...{Style.RESET_ALL}\n")
 
@@ -428,14 +1396,33 @@ Examples:
     if "external_tools" in active_scanners:
         if args.run_external_tools:
             external_tools_cfg["run_tools"] = True
+        external_tools_cfg["code_path"] = args.code_path or codebase_cfg.get("path") or "."
         findings += run_scanner("external_tools", "External Tool Integrations",
                                 scan_external_tools, frontend_url, external_tools_cfg)
+
+    if "business_logic" in active_scanners:
+        findings += run_scanner("business_logic", "Business Logic Templates",
+                                scan_business_logic_templates,
+                                config.get("business_logic", {}).get("templates"))
+
+    if "race_condition" in active_scanners:
+        findings += run_scanner("race_condition", "Race Condition Templates",
+                                scan_race_condition_templates,
+                                config.get("race_condition", {}).get("enabled", False),
+                                config.get("race_condition", {}).get("scenarios"))
+
+    if "ai_security" in active_scanners:
+        findings += run_scanner("ai_security", "AI/LLM Security",
+                                scan_ai_security, client, frontend_url,
+                                config.get("ai_security", {}).get("enabled", False),
+                                config.get("ai_security", {}).get("endpoints", []))
 
     # Get homepage and 404 baselines for false-positive reduction.
     context = build_scan_baselines(client, frontend_url, api_base_url, api_base_confirmed)
     context.profile = args.profile
     context.i_have_permission = args.i_have_permission
     context.metadata["discovered_targets"] = [target.to_dict() for target in discovered_targets]
+    context.metadata["imported_api_endpoints"] = endpoint_dicts(imported_api_specs)
     frontend_baseline_404 = context.frontend_baseline_404
     api_baseline_404 = context.api_baseline_404
 
@@ -445,6 +1432,9 @@ Examples:
 
     if "headers" in active_scanners:
         findings += run_scanner("headers", "Security Headers", scan_headers, client, frontend_url)
+
+    if "csp" in active_scanners:
+        findings += run_scanner("csp", "Content Security Policy", scan_csp, client, frontend_url)
 
     if "cookies" in active_scanners:
         findings += run_scanner("cookies", "Cookie Security", scan_cookies, client, frontend_url)
@@ -468,6 +1458,11 @@ Examples:
 
     if "mixed_content" in active_scanners:
         findings += run_scanner("mixed_content", "Mixed Content", scan_mixed_content, client, frontend_url)
+
+    if "websocket" in active_scanners:
+        findings += run_scanner("websocket", "WebSocket Security",
+                                scan_websocket, client, frontend_url,
+                                config.get("websocket", {}).get("rooms", []))
 
     if "legacy_framework_exposure" in active_scanners:
         findings += run_scanner("legacy_framework_exposure", "Legacy Framework Exposure",
@@ -524,6 +1519,59 @@ Examples:
         findings += run_scanner("auth", "Authentication",
                                 scan_auth, client, api_base_url,
                                 auth_cfg.get("protected_endpoints", []), api_baseline_404, api_base_confirmed)
+        role_clients = profile_clients
+        if ("normal_user_1" in role_clients or "normal_user" in role_clients) and ("normal_user_2" in role_clients or "second_user" in role_clients or auth_cfg.get("admin_endpoints")):
+            findings += run_scanner(
+                "auth",
+                "Role/IDOR Access",
+                scan_role_and_idor,
+                role_clients,
+                api_base_url,
+                auth_cfg.get("second_user_owned_urls", []),
+                auth_cfg.get("admin_endpoints", []),
+                api_baseline_404,
+            )
+
+    if "response_diff" in active_scanners and len(profile_clients) >= 2:
+        findings += run_scanner("response_diff", "Response Diff Authorization Matrix",
+                                scan_response_diff, profile_clients, api_base_url,
+                                config.get("authorization", {}).get("diff_endpoints") or api_cfg.get("endpoints", []),
+                                api_baseline_404)
+
+    if "authorization_matrix" in active_scanners:
+        findings += run_scanner("authorization_matrix", "Authorization Matrix",
+                                scan_authorization_matrix, client, api_base_url,
+                                config.get("auth_profiles", {}),
+                                config.get("authorization_matrix", {}),
+                                classify_response,
+                                authorization_matrix_results,
+                                api_baseline_404)
+
+    if "sensitive_api_response" in active_scanners:
+        findings += run_scanner("sensitive_api_response", "Sensitive API Response Fields",
+                                scan_sensitive_api_responses, client, api_base_url,
+                                api_cfg.get("endpoints", []), api_baseline_404)
+
+    if "session_lifecycle" in active_scanners:
+        findings += run_scanner("session_lifecycle", "Token/Session Lifecycle",
+                                scan_session_lifecycle, client, api_base_url,
+                                auth_cfg.get("verify_endpoint", ""),
+                                auth_cfg.get("bearer_token", ""),
+                                config.get("session_lifecycle", {}).get("max_jwt_lifetime_seconds", 86400),
+                                api_baseline_404)
+
+    if "csrf" in active_scanners:
+        findings += run_scanner("csrf", "CSRF Context",
+                                scan_csrf, client, api_base_url,
+                                config.get("csrf", {}).get("state_changing_endpoints", []),
+                                api_baseline_404)
+
+    if "mass_assignment" in active_scanners:
+        findings += run_scanner("mass_assignment", "Mass Assignment",
+                                scan_mass_assignment, client, api_base_url,
+                                config.get("authorization", {}).get("mass_assignment_endpoints", []),
+                                config.get("authorization", {}).get("mass_assignment_payload"),
+                                api_baseline_404)
 
     if "jwt" in active_scanners:
         findings += run_scanner("jwt", "JWT Analysis",
@@ -574,6 +1622,36 @@ Examples:
                                 scan_api_discovery, client, api_base_url,
                                 api_cfg.get("endpoints", []), api_baseline_404)
 
+    if "api_inventory" in active_scanners:
+        findings += run_scanner("api_inventory", "API Inventory",
+                                scan_api_inventory, discovered_targets,
+                                imported_api_specs,
+                                endpoint_paths(imported_api_specs))
+
+    if "ssrf" in active_scanners:
+        findings += run_scanner("ssrf", "SSRF Input Discovery",
+                                scan_ssrf, client, api_base_url,
+                                (api_cfg.get("endpoints", []) or []) + imported_all_paths)
+
+    if "resource_consumption" in active_scanners:
+        findings += run_scanner("resource_consumption", "Resource Consumption",
+                                scan_resource_consumption, client, api_base_url,
+                                config.get("resource_consumption", {}).get("endpoints") or api_cfg.get("endpoints", []),
+                                api_baseline_404,
+                                config.get("resource_consumption", {}).get("max_limit_value", 10000))
+
+    if "graphql" in active_scanners:
+        findings += run_scanner("graphql", "GraphQL",
+                                scan_graphql, client, api_base_url,
+                                config.get("graphql", {}).get("paths", ["/graphql", "/api/graphql", "/graphiql"]),
+                                api_baseline_404)
+
+    if "file_upload" in active_scanners:
+        findings += run_scanner("file_upload", "File Upload Security",
+                                scan_file_upload_security, client, api_base_url,
+                                config.get("file_upload", {}).get("upload_endpoints", []),
+                                api_baseline_404)
+
     if "open_redirect" in active_scanners:
         findings += run_scanner("open_redirect", "Open Redirect",
                                 scan_open_redirect, client, frontend_url,
@@ -623,28 +1701,84 @@ Examples:
 
     total_elapsed = time.time() - total_start
 
+    previous_report = load_previous_report(args.previous_report)
+    findings = apply_retest_tracking(
+        findings,
+        previous_report,
+        accepted=config.get("retest", {}).get("accepted", []),
+        false_positives=config.get("retest", {}).get("false_positives", []),
+    )
+    if args.fix_owner:
+        for finding in findings:
+            finding.fix_owner = finding.fix_owner or args.fix_owner
+    elif config.get("retest", {}).get("default_fix_owner"):
+        for finding in findings:
+            finding.fix_owner = finding.fix_owner or config.get("retest", {}).get("default_fix_owner")
+
     findings = finalize_findings(findings)
+    scan_metadata = _auth_scan_metadata(
+        auth_enabled,
+        _available_auth_profile_names(config, getattr(client, "auth_profile_name", auth_profile_name)),
+        auth_headers if auth_enabled else {},
+        auth_cookies if auth_enabled else {},
+        allowed_auth_domains,
+        auth_verification_status,
+        allow_state_changing_requests,
+        safe_mode,
+    )
+    scan_metadata["imported_api_endpoints_count"] = len(imported_api_specs)
+    scan_metadata["imported_api_sources"] = sorted({endpoint.source for endpoint in imported_api_specs})
+    scan_metadata["fixed_finding_fingerprints"] = fixed_fingerprints(findings, previous_report)
+    scan_metadata["authorization_matrix"] = authorization_matrix_results
 
     # Print results
     print_summary(findings)
 
     # Save reports
-    if args.output in ["json", "both"]:
-        json_path = save_json_report(findings, discovered_targets=discovered_targets)
+    if args.output in ["json", "both", "all"]:
+        json_path = save_json_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
         print(f"  {Fore.GREEN}[JSON] report:{Style.RESET_ALL} {json_path}")
 
-    if args.output in ["html", "both"]:
-        html_path = save_html_report(findings, discovered_targets=discovered_targets)
+    if args.output in ["html", "both", "all"]:
+        html_path = save_html_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
         print(f"  {Fore.GREEN}[HTML] report:{Style.RESET_ALL} {html_path}")
+
+    if args.output in ["sarif", "all"]:
+        sarif_path = save_sarif_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        print(f"  {Fore.GREEN}[SARIF] report:{Style.RESET_ALL} {sarif_path}")
+
+    if args.output in ["md", "all"]:
+        md_path = save_markdown_summary(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        print(f"  {Fore.GREEN}[MD] summary:{Style.RESET_ALL} {md_path}")
+
+    if args.output in ["csv", "all"]:
+        csv_path = save_csv_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        print(f"  {Fore.GREEN}[CSV] report:{Style.RESET_ALL} {csv_path}")
+
+    if args.output in ["junit", "all"]:
+        junit_path = save_junit_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        print(f"  {Fore.GREEN}[JUnit] report:{Style.RESET_ALL} {junit_path}")
+
+    policy_result = evaluate_policy(
+        findings,
+        config.get("policy", {}),
+        fail_on=parse_fail_on(args.fail_on),
+    )
+    if policy_result["rules"]:
+        print(f"  {Fore.WHITE}Policy:{Style.RESET_ALL} rules={policy_result['rules']} violations={len(policy_result['violations'])}")
 
     # Stats
     stats = client.get_stats()
     print(f"\n  {Fore.CYAN}Stats:{Style.RESET_ALL}")
     print(f"    Total requests:  {stats['total_requests']}")
     print(f"    Errors:          {stats['errors']}")
+    print(f"    Safe-mode blocks:{stats.get('blocked_state_changing_requests', 0)}")
     print(f"    Scan duration:   {total_elapsed:.1f}s")
     print(f"    Findings:        {len(findings)}")
     print()
+
+    if args.mode == "ci" and policy_result["failed"]:
+        sys.exit(10)
 
 
 if __name__ == "__main__":

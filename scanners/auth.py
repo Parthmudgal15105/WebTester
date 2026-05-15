@@ -139,6 +139,50 @@ def scan_auth(client, base_url, protected_endpoints, baseline_404=None, api_base
     return findings
 
 
+def scan_role_and_idor(client_by_profile, base_url, second_user_urls=None, admin_endpoints=None, baseline_404=None):
+    """Compare normal-user access to second-user and admin JSON API resources."""
+    findings = []
+    normal_client = (client_by_profile or {}).get("normal_user_1") or (client_by_profile or {}).get("normal_user")
+    if not normal_client:
+        return findings
+
+    for path in second_user_urls or []:
+        url = join_url(base_url, path)
+        finding = _access_control_probe(
+            normal_client,
+            url,
+            baseline_404,
+            title="Possible IDOR: normal_user can access second_user resource",
+            category="Authorization / IDOR",
+            confirmed_severity="High",
+            description="A normal user profile received JSON API data for a URL configured as owned by second_user.",
+            recommendation="Enforce object-level authorization checks using the authenticated principal, not only object IDs in the URL.",
+            cwe_id="CWE-639",
+            owasp_category="A01:2021 Broken Access Control",
+        )
+        if finding:
+            findings.append(finding)
+
+    for path in admin_endpoints or []:
+        url = join_url(base_url, path)
+        finding = _access_control_probe(
+            normal_client,
+            url,
+            baseline_404,
+            title="Possible privilege escalation: normal_user can access admin endpoint",
+            category="Authorization",
+            confirmed_severity="Critical",
+            description="A normal user profile received private JSON API data from an admin endpoint.",
+            recommendation="Require server-side role checks for every admin endpoint and return 403 for non-admin principals.",
+            cwe_id="CWE-862",
+            owasp_category="A01:2021 Broken Access Control",
+        )
+        if finding:
+            findings.append(finding)
+
+    return findings
+
+
 def _html_fallback_finding(endpoint, url, classification, api_base_confirmed):
     recommendation = "Use the actual backend API base URL for API tests."
     if not api_base_confirmed:
@@ -164,6 +208,60 @@ def _html_fallback_finding(endpoint, url, classification, api_base_confirmed):
         manual_verification_required=False,
         false_positive_risk="High",
         metadata={"endpoint": endpoint},
+    )
+
+
+def _access_control_probe(client, url, baseline_404, title, category, confirmed_severity,
+                          description, recommendation, cwe_id, owasp_category):
+    res = client.request("GET", url, headers={"Accept": "application/json"})
+    if not res:
+        return None
+    classification = classify_response(res, baseline_404)
+    response_type = classification["type"]
+    if res.status_code in (401, 403) or response_type in {ResponseType.UNAUTHORIZED, ResponseType.FORBIDDEN}:
+        return None
+    if res.status_code != 200 or response_type != ResponseType.JSON_API:
+        return None
+
+    parsed = _parse_json(res)
+    private_keys = _private_data_keys(parsed)
+    if not private_keys:
+        return Finding(
+            title=f"{title} needs review",
+            severity="Medium",
+            category=category,
+            description="The endpoint returned JSON to normal_user, but private data indicators were not present.",
+            evidence=_evidence(res, classification, "Access-control probe; no private JSON data indicators found"),
+            recommendation="Manually confirm whether the endpoint is intentionally available to normal users.",
+            url=url,
+            confidence="Medium",
+            status="suspected",
+            response_type=response_type,
+            manual_verification_required=True,
+            false_positive_risk="Medium",
+            cwe_id=cwe_id,
+            owasp_category=owasp_category,
+            auth_profile=getattr(client, "auth_profile_name", "normal_user"),
+            authenticated=bool(getattr(client, "authenticated", False)),
+        )
+
+    return Finding(
+        title=title,
+        severity=confirmed_severity,
+        category=category,
+        description=description,
+        evidence=_evidence(res, classification, f"Private JSON fields: {', '.join(private_keys)}"),
+        recommendation=recommendation,
+        url=url,
+        confidence="High",
+        status="confirmed",
+        response_type=response_type,
+        manual_verification_required=False,
+        false_positive_risk="Low",
+        cwe_id=cwe_id,
+        owasp_category=owasp_category,
+        auth_profile=getattr(client, "auth_profile_name", "normal_user"),
+        authenticated=bool(getattr(client, "authenticated", False)),
     )
 
 

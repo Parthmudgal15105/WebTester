@@ -10,7 +10,50 @@ Use WebTester only on websites and APIs you own or have written permission to te
 pip install -r requirements.txt
 ```
 
-## Quick Start
+## Quick Start (Interactive)
+
+The fastest way to get started:
+
+```bash
+# Step 1: Run the setup wizard (creates config.yaml and .env)
+python main.py setup
+
+# Step 2: Add your auth token (saved to .env, never to config.yaml)
+python main.py auth add normal_user_1 --bearer "<your-token>"
+
+# Step 3: Verify authentication works
+python main.py --check-auth
+
+# Step 4: Run a scan
+python main.py scan --profile standard
+```
+
+### Credential Management
+
+```bash
+# Add credentials for different profiles
+python main.py auth add normal_user_1 --bearer "<token>"
+python main.py auth add admin_user --bearer "<admin-token>"
+python main.py auth add normal_user_1 --cookie "sessionid=abc; csrftoken=xyz"
+
+# List configured profiles (secrets are masked)
+python main.py auth list
+
+# Remove credentials
+python main.py auth remove normal_user_1
+
+# Preview resolved endpoint URLs
+python main.py endpoints preview
+
+# Validate everything before scanning
+python main.py --check-config
+```
+
+> **Windows PowerShell users**: You do not need to use `$env:` or `export` to set
+> tokens. Use `python main.py auth add` instead — it saves tokens directly to
+> `.env` which is loaded automatically on every run.
+
+## Quick Start (Manual)
 
 ```bash
 # Passive checks only
@@ -33,6 +76,12 @@ python main.py --scanners headers,cookies,cors,https
 
 # List all available scanners
 python main.py --list-scanners
+
+# Validate target/auth/path readiness before scanning
+python main.py --check-config
+
+# Verify the selected auth profile before scanning
+python main.py --check-auth
 
 # Choose output format
 python main.py --output html
@@ -70,6 +119,7 @@ Aggressive scanners are disabled by default. `PUT`, `PATCH`, and `DELETE` are no
 | `backend_discovery` | Backend/API Discovery | HTML, JavaScript, headers, robots, sitemaps, OpenAPI, and optional small subdomain candidate discovery |
 | `exposed_files` | Exposure | .env, .git, Docker, backups, admin panels, 50+ paths |
 | `auth` | Authentication | No-token access, fake token, empty auth |
+| `authorization_matrix` | Authorization | Configured per-profile access-control matrix with response diffing |
 | `jwt` | JWT Analysis | Algorithm, expiry, sensitive claims |
 | `xss` | XSS | Reflected payload detection |
 | `injection` | Injection | SQL/NoSQL error signatures |
@@ -271,6 +321,24 @@ Response Type: json_api
 Evidence: Missing-auth request returned 200 JSON containing id, email, profile fields
 Recommendation: Require authentication middleware and validate tokens on every protected route.
 ```
+
+## Authorization Matrix
+
+Configure `authorization_matrix.endpoints` with API paths relative to `target.api_base_url`. For example, if `api_base_url` is `https://example.com/api/v1`, use `/auth/me`, not `/api/v1/auth/me`.
+
+The scanner sends each endpoint as `anonymous`, `normal_user_1`, `normal_user_2`, and `admin_user`, then reports `Endpoint | Method | Anonymous | Normal User 1 | Normal User 2 | Admin | Finding` with each cell showing `status_code response_type`.
+
+Set credentials through environment variables, not in `config.yaml`:
+
+```powershell
+$env:NORMAL_USER_1_AUTH_HEADER="Bearer USER_1_TOKEN"
+$env:NORMAL_USER_2_AUTH_HEADER="Bearer USER_2_TOKEN"
+$env:ADMIN_USER_AUTH_HEADER="Bearer ADMIN_TOKEN"
+$env:NORMAL_USER_1_ID="user_1_id_here"
+$env:NORMAL_USER_2_ID="user_2_id_here"
+```
+
+Confirmed Critical authorization findings require a `200` JSON API response with private-data indicators where access was not expected. SPA fallbacks, login pages, and soft 404s are suppressed as false positives.
 
 ## Reports
 

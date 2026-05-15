@@ -6,4 +6,5 @@ jinja2
 colorama
 cryptography
 tabulate
+python-dotenv
 pytest

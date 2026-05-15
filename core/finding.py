@@ -44,8 +44,26 @@ class Finding:
     false_positive_risk: str = "Medium"
     cwe_id: Optional[str] = None
     owasp_category: Optional[str] = None
+    owasp_top10: Optional[str] = None
+    owasp_api: Optional[str] = None
+    owasp_llm: Optional[str] = None
+    asvs_control: Optional[str] = None
+    risk_category: Optional[str] = None
     scanner: Optional[str] = None
     safe_check: bool = True
+    auth_profile: str = "anonymous"
+    authenticated: bool = False
+    cvss_score: float = 0.0
+    fix_owner: Optional[str] = None
+    fix_deadline: Optional[str] = None
+    workflow_status: str = "open"
+    first_seen: Optional[str] = None
+    last_seen: Optional[str] = None
+    retest_status: str = "not_retested"
+    impact: Optional[str] = None
+    request_sample: Optional[str] = None
+    response_sample: Optional[str] = None
+    evidence_screenshots: List[str] = field(default_factory=list)
     verification_steps: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
     timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
@@ -198,5 +216,28 @@ def _is_exposure_finding(category_lower, title_lower):
 
 
 def _apply_verified_state(finding):
+    from core.evidence_capture import enrich_finding_evidence
+    from core.owasp_mapping import apply_mapping
+    from core.risk_engine import score_finding
+
     finding.verified = finding.status == "confirmed"
+    apply_mapping(finding)
+    enrich_finding_evidence(finding)
+    finding.cvss_score = score_finding(finding)
     return finding
+
+
+def _default_cvss_like_score(finding):
+    scores = {
+        "Critical": 9.1,
+        "High": 7.5,
+        "Medium": 5.3,
+        "Low": 3.1,
+        "Info": 0.0,
+    }
+    score = scores.get(finding.severity, 0.0)
+    if finding.status != "confirmed" and finding.severity in {"Critical", "High", "Medium"}:
+        score = max(0.0, score - 1.0)
+    if finding.confidence == "Low":
+        score = max(0.0, score - 0.7)
+    return round(score, 1)

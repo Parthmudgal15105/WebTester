@@ -44,16 +44,17 @@ def scan_xss_reflection(client, base_url, pages, playwright_enabled=False):
             if classification["type"] in {ResponseType.SPA_FALLBACK, ResponseType.SOFT_404, ResponseType.STATIC_ASSET}:
                 continue
 
-            executed = _playwright_confirms_execution(url) if playwright_enabled else False
+            browser_result = _playwright_checks(url) if playwright_enabled else {"executed": False, "marker_in_dom": False, "token_readable": False, "csp_blocked": False}
+            executed = browser_result["executed"]
             context = _reflection_context(res, payload)
 
-            if executed or context == "executable_html":
+            if executed:
                 findings.append(Finding(
                     title=f"Reflected XSS confirmed on {page}",
                     severity="High",
                     category="XSS",
-                    description="Payload was reflected in an executable HTML/event-handler context.",
-                    evidence=f"Payload: {payload}\nContext: {context}\nPlaywright execution: {executed}",
+                    description="Playwright observed payload execution in a browser context.",
+                    evidence=f"Payload: {payload}\nContext: {context}\nBrowser result: {browser_result}",
                     recommendation="Contextually encode all output, sanitize HTML, and enforce a strict CSP.",
                     url=url,
                     confidence="High",
@@ -67,14 +68,14 @@ def scan_xss_reflection(client, base_url, pages, playwright_enabled=False):
                 page_finding_created = True
                 break
 
-            if context == "raw_html":
+            if context in {"raw_html", "executable_html"}:
                 findings.append(Finding(
                     title=f"Potential reflected XSS on {page}",
                     severity="Medium",
                     category="XSS",
-                    description="Payload was reflected raw in HTML, but executable context was not proven.",
-                    evidence=f"Payload: {payload}\nContext: {context}",
-                    recommendation="Manually verify browser execution and apply contextual output encoding.",
+                    description="Payload was reflected into HTML, but browser execution was not confirmed.",
+                    evidence=f"Payload: {payload}\nContext: {context}\nBrowser result: {browser_result}",
+                    recommendation="Enable Playwright verification, confirm browser execution, and apply contextual output encoding.",
                     url=url,
                     confidence="Medium",
                     status="suspected",
@@ -170,29 +171,42 @@ def _has_executable_payload_dom(body):
     return any(re.search(pattern, body, flags=re.I) for pattern in executable_regexes)
 
 
-def _playwright_confirms_execution(url):
+def _playwright_checks(url):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        return False
+        return {"executed": False, "marker_in_dom": False, "token_readable": False, "csp_blocked": False}
 
     try:
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True)
             page = browser.new_page()
-            execution = {"dialog": False}
+            execution = {"dialog": False, "console_security": False}
 
             def on_dialog(dialog):
                 if "scanner_xss_marker" in dialog.message:
                     execution["dialog"] = True
                 dialog.dismiss()
 
+            def on_console(msg):
+                if "content security policy" in msg.text.lower():
+                    execution["console_security"] = True
+
             page.on("dialog", on_dialog)
+            page.on("console", on_console)
             page.goto(url, wait_until="networkidle", timeout=10000)
             marker_in_dom = page.locator("script,svg,img").evaluate_all(
                 "(els) => els.some((el) => (el.outerHTML || '').includes('scanner_xss_marker'))"
             )
+            token_readable = page.evaluate(
+                "() => Object.keys(localStorage).concat(Object.keys(sessionStorage)).some((k) => /token|jwt|session/i.test(k))"
+            )
             browser.close()
-            return execution["dialog"] or bool(marker_in_dom)
+            return {
+                "executed": bool(execution["dialog"]),
+                "marker_in_dom": bool(marker_in_dom),
+                "token_readable": bool(token_readable),
+                "csp_blocked": bool(execution["console_security"]),
+            }
     except Exception:
-        return False
+        return {"executed": False, "marker_in_dom": False, "token_readable": False, "csp_blocked": False}

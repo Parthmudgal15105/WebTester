@@ -71,6 +71,53 @@ def _nikto(url, host, cfg):
     return ["nikto", "-nointeractive", "-host", url]
 
 
+def _tool_path(cfg):
+    return str(Path(cfg.get("code_path") or cfg.get("path") or "."))
+
+
+def _npm_audit(url, host, cfg):
+    return ["npm", "audit", "--json", "--audit-level", str(cfg.get("npm_audit_level", "low"))]
+
+
+def _pip_audit(url, host, cfg):
+    args = ["pip-audit", "--format", "json"]
+    requirements = cfg.get("requirements_file")
+    if requirements:
+        args.extend(["-r", str(requirements)])
+    return args
+
+
+def _osv_scanner(url, host, cfg):
+    return ["osv-scanner", "-r", "--format", "json", _tool_path(cfg)]
+
+
+def _gitleaks(url, host, cfg):
+    return ["gitleaks", "detect", "--source", _tool_path(cfg), "--no-banner", "--redact", "--report-format", "json"]
+
+
+def _trivy(url, host, cfg):
+    return ["trivy", "fs", "--quiet", "--format", "json", _tool_path(cfg)]
+
+
+def _semgrep(url, host, cfg):
+    return ["semgrep", "--config", str(cfg.get("semgrep_config", "p/owasp-top-ten")), "--json", _tool_path(cfg)]
+
+
+def _checkov(url, host, cfg):
+    return ["checkov", "-d", _tool_path(cfg), "-o", "json", "--quiet"]
+
+
+def _cyclonedx(url, host, cfg):
+    return ["cyclonedx-py", "environment", "--of", "json"]
+
+
+def _docker_scout(url, host, cfg):
+    image = cfg.get("docker_image")
+    if not image:
+        return None
+    return ["docker", "scout", "cves", "--format", "sarif", str(image)]
+
+
 RUNNABLE_TOOLS = {
     "whatweb": ToolSpec("whatweb", "Fingerprinting", "Technology fingerprinting", "passive", _whatweb),
     "wafw00f": ToolSpec("wafw00f", "Fingerprinting", "WAF/CDN detection", "passive", _wafw00f),
@@ -78,6 +125,15 @@ RUNNABLE_TOOLS = {
     "testssl": ToolSpec("testssl", "TLS", "TLS configuration checks", "passive", _testssl),
     "nmap": ToolSpec("nmap", "Network", "Top-port service discovery", "active", _nmap),
     "nikto": ToolSpec("nikto", "Web", "Web server misconfiguration checks", "active", _nikto),
+    "npm_audit": ToolSpec("npm", "Supply Chain", "Node dependency vulnerability audit", "inventory", _npm_audit),
+    "pip_audit": ToolSpec("pip-audit", "Supply Chain", "Python dependency vulnerability audit", "inventory", _pip_audit),
+    "osv_scanner": ToolSpec("osv-scanner", "Supply Chain", "OSV dependency vulnerability scan", "inventory", _osv_scanner),
+    "gitleaks": ToolSpec("gitleaks", "Secrets", "Git secret scanning with redaction", "inventory", _gitleaks),
+    "trivy": ToolSpec("trivy", "Supply Chain", "Filesystem/container/IaC vulnerability scan", "inventory", _trivy),
+    "semgrep": ToolSpec("semgrep", "SAST", "Static analysis rules", "inventory", _semgrep),
+    "checkov": ToolSpec("checkov", "IaC", "Infrastructure-as-code misconfiguration scan", "inventory", _checkov),
+    "cyclonedx": ToolSpec("cyclonedx-py", "Supply Chain", "CycloneDX SBOM generation", "inventory", _cyclonedx),
+    "docker_scout": ToolSpec("docker", "Supply Chain", "Docker Scout image vulnerability scan", "inventory", _docker_scout),
 }
 
 DANGEROUS_OR_UNSUPPORTED_TOOLS = {

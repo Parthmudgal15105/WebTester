@@ -45,6 +45,9 @@ def redacted_finding_dict(finding: Any) -> Dict[str, Any]:
     """Serialize a finding with sensitive evidence fields redacted."""
     data = finding.to_dict() if hasattr(finding, "to_dict") else copy.deepcopy(dict(finding))
     data["evidence"] = redact_evidence(data.get("evidence"))
+    for key in ("request_sample", "response_sample"):
+        if key in data and data.get(key):
+            data[key] = redact_evidence(data.get(key), max_length=1200)
     if "verification_steps" in data:
         data["verification_steps"] = [redact_evidence(step, max_length=500) for step in data.get("verification_steps") or []]
     return data
