@@ -14,8 +14,9 @@ def mark_verified(finding):
 def finalize_finding(finding):
     """Apply existing validation gates and set verified true/false."""
     from core.finding import validate_finding
+    from core.metasploit_mapper import apply_metasploit_mapping
 
-    return mark_verified(validate_finding(finding))
+    return apply_metasploit_mapping(mark_verified(validate_finding(finding)))
 
 
 def finalize_findings(findings: Iterable) -> List:

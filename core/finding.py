@@ -67,6 +67,8 @@ class Finding:
     verification_steps: List[str] = field(default_factory=list)
     metadata: Dict[str, Any] = field(default_factory=dict)
     timestamp: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    metasploit_matches: List[Dict[str, Any]] = field(default_factory=list)
+    metasploit_mapping: Dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self):
         return asdict(self)

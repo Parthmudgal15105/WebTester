@@ -4,6 +4,24 @@ An authorized web security testing tool focused on safe checks, false-positive r
 
 Use WebTester only on websites and APIs you own or have written permission to test. The project is report-only: it does not perform exploitation, brute force, credential dumping, reverse shells, shell upload, payload execution, or destructive HTTP methods.
 
+## Metasploit Risk Mapper
+
+WebTester includes a defensive Metasploit Risk Mapper that uses Metasploit only
+as module metadata. It fingerprints a user-authorized website with a small safe
+HTTP path list, maps visible technologies and exposures to module metadata, and
+marks exploit modules as risk-only and prohibited.
+
+```bash
+npm run scan -- --url https://target.example --mode safe
+python -m security_scanner --url https://target.example --mode safe
+python -m security_scanner --mode metadata-only --tech wordpress,apache --version apache=2.4.49
+```
+
+Reports are written as JSON, Markdown, and HTML. The mapper never calls
+`msfconsole`, exploit modules, payload generation, shell upload, credential
+dumping, post-exploitation modules, brute-force modules, or destructive
+auxiliary modules.
+
 ## Installation
 
 ```bash
@@ -328,14 +346,17 @@ Configure `authorization_matrix.endpoints` with API paths relative to `target.ap
 
 The scanner sends each endpoint as `anonymous`, `normal_user_1`, `normal_user_2`, and `admin_user`, then reports `Endpoint | Method | Anonymous | Normal User 1 | Normal User 2 | Admin | Finding` with each cell showing `status_code response_type`.
 
-Set credentials through environment variables, not in `config.yaml`:
+Set credentials using the auth CLI, not manually in `config.yaml`:
 
-```powershell
-$env:NORMAL_USER_1_AUTH_HEADER="Bearer USER_1_TOKEN"
-$env:NORMAL_USER_2_AUTH_HEADER="Bearer USER_2_TOKEN"
-$env:ADMIN_USER_AUTH_HEADER="Bearer ADMIN_TOKEN"
-$env:NORMAL_USER_1_ID="user_1_id_here"
-$env:NORMAL_USER_2_ID="user_2_id_here"
+```bash
+# Set credentials
+python main.py auth add normal_user_1 --bearer "USER_1_TOKEN"
+python main.py auth add normal_user_2 --bearer "USER_2_TOKEN"
+python main.py auth add admin_user --bearer "ADMIN_TOKEN"
+
+# For path variables like user IDs, set them in your terminal before running:
+# Linux/macOS: export WEBTESTER_NORMAL_USER_1_ID="user_1_id_here"
+# Windows: $env:WEBTESTER_NORMAL_USER_1_ID="user_1_id_here"
 ```
 
 Confirmed Critical authorization findings require a `200` JSON API response with private-data indicators where access was not expected. SPA fallbacks, login pages, and soft 404s are suppressed as false positives.

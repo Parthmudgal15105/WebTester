@@ -10,6 +10,7 @@ from html import escape
 from xml.etree.ElementTree import Element, SubElement, ElementTree
 from colorama import Fore, Style
 from core.evidence_store import redact_evidence, redacted_finding_dict
+from core.metasploit_mapper import build_metasploit_risk_summary, collect_metasploit_matches
 from core.severity_engine import finalize_findings
 from core.utils import severity_color
 
@@ -19,6 +20,7 @@ def save_json_report(findings, output_path="reports/report.json", discovered_tar
     Path("reports").mkdir(exist_ok=True)
     findings = finalize_findings(findings)
     summary = _build_summary(findings)
+    metasploit_summary = build_metasploit_risk_summary(findings)
     scan_metadata = scan_metadata or {}
 
     report = {
@@ -31,6 +33,8 @@ def save_json_report(findings, output_path="reports/report.json", discovered_tar
             **scan_metadata,
         },
         "summary": summary,
+        "metasploit_risk_summary": metasploit_summary,
+        "matched_metasploit_modules": collect_metasploit_matches(findings),
         "discovered_targets": _serialize_discovered_targets(discovered_targets),
         "authorization_matrix": scan_metadata.get("authorization_matrix", []),
         "findings": [redacted_finding_dict(f) for f in findings],
@@ -49,6 +53,7 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
     discovered_targets = _serialize_discovered_targets(discovered_targets)
 
     summary = _build_summary(findings)
+    metasploit_summary = build_metasploit_risk_summary(findings)
     scan_metadata = scan_metadata or {}
     generated_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
 
@@ -77,6 +82,7 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
         manual = "Yes" if f.manual_verification_required else "No"
         verified = "Yes" if f.verified else "No"
         evidence = redact_evidence(f.evidence, max_length=800)
+        metasploit_mapping = _finding_metasploit_mapping_html(f)
 
         findings_html += f"""
         <div class="finding">
@@ -93,6 +99,7 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
                 {location_line}
                 <div class="evidence"><strong>Evidence:</strong><br><code>{escape(evidence)}</code></div>
                 <div class="recommendation"><strong>Recommendation:</strong> {escape(f.recommendation)}</div>
+                {metasploit_mapping}
             </div>
         </div>
         """
@@ -115,6 +122,8 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
             """
 
     authorization_matrix_html = _authorization_matrix_html(scan_metadata.get("authorization_matrix", []))
+    metasploit_risk_summary_html = _metasploit_risk_summary_html(metasploit_summary)
+    metasploit_risk_html = _metasploit_risk_mapper_html(scan_metadata.get("metasploit_risk_mapper"))
 
     discovered_html = ""
     if discovered_targets:
@@ -281,6 +290,16 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
             margin-top: 0.5rem;
             font-size: 0.9rem;
         }}
+        .metasploit-mapping {{
+            background: #18181b;
+            border-left: 3px solid #a78bfa;
+            padding: 0.75rem;
+            border-radius: 0 6px 6px 0;
+            margin-top: 0.75rem;
+            font-size: 0.9rem;
+        }}
+        .metasploit-mapping table {{ margin-top: 0.5rem; }}
+        .metasploit-mapping th, .metasploit-mapping td {{ font-size: 0.78rem; }}
         .url a {{ color: #60a5fa; text-decoration: none; }}
         .url a:hover {{ text-decoration: underline; }}
         .footer {{
@@ -299,6 +318,8 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
         <div class="summary">{reliability_cards}</div>
         {metadata_html}
         {authorization_matrix_html}
+        {metasploit_risk_summary_html}
+        {metasploit_risk_html}
         {discovered_html}
         {findings_html}
         <div class="footer">
@@ -356,6 +377,8 @@ def save_sarif_report(findings, output_path="reports/report.sarif", discovered_t
                 "auth_profile": finding.auth_profile,
                 "authenticated": finding.authenticated,
                 "retest_status": finding.retest_status,
+                "metasploit_matches": getattr(finding, "metasploit_matches", []) or [],
+                "metasploit_mapping": getattr(finding, "metasploit_mapping", {}) or {},
             },
         })
 
@@ -384,6 +407,7 @@ def save_markdown_summary(findings, output_path="reports/executive_summary.md", 
     Path("reports").mkdir(exist_ok=True)
     findings = finalize_findings(findings)
     summary = _build_summary(findings)
+    metasploit_summary = build_metasploit_risk_summary(findings)
     lines = [
         "# WebTester Executive Summary",
         "",
@@ -396,13 +420,27 @@ def save_markdown_summary(findings, output_path="reports/executive_summary.md", 
     ]
     for severity in ["Critical", "High", "Medium", "Low", "Info"]:
         lines.append(f"- {severity}: {summary.get(severity, 0)}")
+    lines.extend([
+        "",
+        "## Metasploit Risk Summary",
+        "",
+        f"- Total matched modules: {metasploit_summary.get('total_matched_modules', 0)}",
+        f"- Safe scanner modules: {metasploit_summary.get('safe_scanner_modules', 0)}",
+        f"- Risk-only exploit modules: {metasploit_summary.get('risk_only_exploit_modules', 0)}",
+        f"- High-probability matches: {metasploit_summary.get('high_probability_matches', 0)}",
+        f"- Modules requiring manual verification: {metasploit_summary.get('modules_requiring_manual_verification', 0)}",
+    ])
     lines.extend(["", "## Top Findings", ""])
     for finding in sorted(findings, key=lambda f: f.severity_rank())[:15]:
         if finding.severity == "Info":
             continue
+        mapping = getattr(finding, "metasploit_mapping", {}) or {}
+        top_match = (getattr(finding, "metasploit_matches", []) or [{}])[0]
+        module_text = top_match.get("name") or "No direct Metasploit module matched"
         lines.append(
             f"- **{finding.severity}** `{finding.status}` {finding.title} "
-            f"(confidence: {finding.confidence}, score: {finding.cvss_score})"
+            f"(confidence: {finding.confidence}, score: {finding.cvss_score}; "
+            f"Metasploit: {mapping.get('matched_modules_count', 0)} match(es), {module_text})"
         )
     if scan_metadata:
         matrix_rows = scan_metadata.get("authorization_matrix", [])
@@ -626,6 +664,143 @@ def _authorization_matrix_html(matrix_rows):
                 </tr>
             </thead>
             <tbody>{rows}</tbody>
+        </table>
+    </div>
+    """
+
+
+def _metasploit_risk_summary_html(summary):
+    return f"""
+    <h2>Metasploit Risk Summary</h2>
+    <div class="summary">
+        <div class="summary-card">
+            <div class="count">{escape(str(summary.get("total_matched_modules", 0)))}</div>
+            <div class="label">Total Matched Modules</div>
+        </div>
+        <div class="summary-card">
+            <div class="count">{escape(str(summary.get("safe_scanner_modules", 0)))}</div>
+            <div class="label">Safe Scanner Modules</div>
+        </div>
+        <div class="summary-card">
+            <div class="count">{escape(str(summary.get("risk_only_exploit_modules", 0)))}</div>
+            <div class="label">Risk-Only Exploit Modules</div>
+        </div>
+        <div class="summary-card">
+            <div class="count">{escape(str(summary.get("high_probability_matches", 0)))}</div>
+            <div class="label">High-Probability Matches</div>
+        </div>
+        <div class="summary-card">
+            <div class="count">{escape(str(summary.get("modules_requiring_manual_verification", 0)))}</div>
+            <div class="label">Manual Verification</div>
+        </div>
+    </div>
+    """
+
+
+def _finding_metasploit_mapping_html(finding):
+    matches = getattr(finding, "metasploit_matches", []) or []
+    mapping = getattr(finding, "metasploit_mapping", {}) or {}
+    direct = "Yes" if mapping.get("direct_metasploit_module") else "No"
+    risk_mapping = "Yes" if mapping.get("risk_category_mapping", True) else "No"
+    rows = ""
+    for match in matches:
+        rows += f"""
+        <tr>
+            <td>{escape(match.get("name", ""))}</td>
+            <td><code>{escape(match.get("module_path", ""))}</code></td>
+            <td>{escape(str(match.get("category", "")))}</td>
+            <td>{escape(str(match.get("probability", 0)))}</td>
+            <td>{escape(match.get("confidence", ""))}</td>
+            <td>{escape(match.get("execution_policy", ""))}</td>
+            <td>{escape(match.get("reason", ""))}</td>
+        </tr>
+        """
+
+    if rows:
+        details = f"""
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Module Name</th>
+                        <th>Module Path</th>
+                        <th>Category</th>
+                        <th>Probability</th>
+                        <th>Confidence</th>
+                        <th>Execution Policy</th>
+                        <th>Reason</th>
+                    </tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+        </div>
+        """
+    else:
+        details = f"""
+        <p>No direct Metasploit module matched.</p>
+        <p><strong>Risk Category:</strong> {escape(mapping.get("risk_category", "Web misconfiguration / information disclosure"))}</p>
+        <p><strong>Reason:</strong> {escape(mapping.get("reason", "This finding improves attack surface but does not directly prove a known exploit module applies."))}</p>
+        """
+
+    return f"""
+    <div class="metasploit-mapping">
+        <p><strong>Metasploit Mapping:</strong></p>
+        <p><strong>Direct Metasploit module:</strong> {direct} &bull; <strong>Risk category mapping:</strong> {risk_mapping} &bull; <strong>Matched Modules:</strong> {escape(str(len(matches)))} &bull; <strong>Exploit probability:</strong> {escape(str(mapping.get("exploit_probability", 0)))} &bull; <strong>Confidence:</strong> {escape(mapping.get("confidence", ""))}</p>
+        {details}
+    </div>
+    """
+
+
+def _metasploit_risk_mapper_html(report):
+    if not report:
+        return ""
+    summary = report.get("summary", {})
+    modules = report.get("matched_metasploit_modules", [])[:10]
+    module_rows = ""
+    for module in modules:
+        badges = "".join(f"<span class='tag'>{escape(str(badge))}</span>" for badge in module.get("badges", []))
+        module_rows += f"""
+        <tr>
+            <td><code>{escape(module.get("module_path", ""))}</code><br>{escape(module.get("name", ""))}<br>{badges}</td>
+            <td>{escape(module.get("category", ""))}</td>
+            <td>{escape(str(module.get("probability", 0)))}</td>
+            <td>{escape(module.get("confidence", ""))}</td>
+            <td>{escape(module.get("execution_policy", ""))}</td>
+            <td>{escape("; ".join(module.get("matched_evidence", [])[:4]))}</td>
+            <td>{escape(module.get("recommended_fix", ""))}</td>
+        </tr>
+        """
+    if not module_rows:
+        module_rows = "<tr><td colspan='7'>No module metadata matched the current fingerprint.</td></tr>"
+
+    technologies = ", ".join(summary.get("technologies_detected", [])) or "None detected"
+    return f"""
+    <h2>Metasploit Risk Mapper</h2>
+    <div class="summary">
+        <div class="summary-card">
+            <div class="count">{escape(str(summary.get("overall_risk_score", 0)))}</div>
+            <div class="label">Risk Score</div>
+        </div>
+        <div class="summary-card">
+            <div class="count">{escape(summary.get("risk_level", "Low"))}</div>
+            <div class="label">Risk Level</div>
+        </div>
+    </div>
+    <p><strong>Technologies:</strong> {escape(technologies)}</p>
+    <div class="table-wrap">
+        <table>
+            <thead>
+                <tr>
+                    <th>Module</th>
+                    <th>Category</th>
+                    <th>Probability</th>
+                    <th>Confidence</th>
+                    <th>Policy</th>
+                    <th>Evidence</th>
+                    <th>Fix</th>
+                </tr>
+            </thead>
+            <tbody>{module_rows}</tbody>
         </table>
     </div>
     """

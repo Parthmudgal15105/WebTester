@@ -1,16 +1,16 @@
 target:
   # Frontend is used for browser/page/security-header scanners.
-  frontend_url: "https://www.makemycareer.ai/"
+  frontend_url: "https://www.classis.ai"
   # API/auth scanners use this when your backend lives on a different host.
   # Example: "https://makemycareer-api.azurewebsites.net/api/v1"
-  api_base_url: "https://makemycareer-api.azurewebsites.net/api/v1"
+  api_base_url: "https://www.classis.ai"
   # Backward-compatible alias. If frontend_url is missing, base_url is used.
-  base_url: "https://www.makemycareer.ai/"
+  base_url: "https://www.classis.ai"
   # Auth credentials are injected only for exact/wildcard matches in this list.
   # Include every first-party host that may legitimately receive auth headers/cookies.
   allowed_auth_domains:
-    - "www.makemycareer.ai"
-    - "makemycareer-api.azurewebsites.net"
+    - "w2a.co.in"
+    - "www.w2a.co.in"
 
 scanner:
   timeout: 10
@@ -23,7 +23,7 @@ scanner:
   rate_limit_attempts: 20
   safe_delay_seconds: 0.2
   max_requests_per_endpoint: 25
-  xss_playwright: false
+  xss_playwright: true
 
 http_put_detection:
   risky_methods:
@@ -251,12 +251,12 @@ external_tools:
   enable_nmap_http_scripts: false
 
 auth:
-  enabled: true
-  profile: "normal_user_1"
+  enabled: false
+  profile: "anonymous"
 
   # Relative to target.api_base_url. If api_base_url ends with /api/v1,
   # use /auth/me here, not /api/v1/auth/me.
-  verify_endpoint: "/auth/me"
+  verify_endpoint: ""
   expected_status: 200
   expected_json_fields:
     - "data.id"
@@ -266,16 +266,12 @@ auth:
   cookie: ""
   header: ""
 
-  protected_endpoints:
-    - "/auth/me"
-    - "/user/profile"
+  protected_endpoints: []
   # Optional role/IDOR probes. Fill with URLs known to belong to second_user
   # and admin-only API endpoints. Findings are confirmed only for 200 JSON API
   # responses containing private-data indicators.
   second_user_owned_urls: []
-  admin_endpoints:
-    - "/admin"
-    - "/users"
+  admin_endpoints: []
 
 auth_profiles:
   # Keep real tokens/cookies out of config.yaml. Set them in your terminal:
@@ -310,63 +306,18 @@ auth_profiles:
     cookies: "${WEBTESTER_SECOND_USER_COOKIE}"
 
 authorization_matrix:
-  enabled: true
+  enabled: false
   # Paths are relative to target.api_base_url. For
   # https://example.com/api/v1, configure /auth/me, not /api/v1/auth/me.
   # Use --check-config to validate path classification before scanning.
-  endpoints:
-    - path: "/auth/me"
-      method: "GET"
-      expected:
-        anonymous: [401, 403]
-        normal_user_1: [200]
-        normal_user_2: [200]
-        admin_user: [200]
-
-    - path: "/admin"
-      method: "GET"
-      expected:
-        anonymous: [401, 403]
-        normal_user_1: [401, 403]
-        normal_user_2: [401, 403]
-        admin_user: [200]
-
-    - path: "/user/profile"
-      method: "GET"
-      expected:
-        anonymous: [401, 403]
-        normal_user_1: [200]
-        normal_user_2: [200]
-        admin_user: [200]
-
-    - path: "/users/{normal_user_1_id}"
-      method: "GET"
-      expected:
-        anonymous: [401, 403]
-        normal_user_1: [200]
-        normal_user_2: [401, 403, 404]
-        admin_user: [200]
-
-    - path: "/users/{normal_user_2_id}"
-      method: "GET"
-      expected:
-        anonymous: [401, 403]
-        normal_user_1: [401, 403, 404]
-        normal_user_2: [200]
-        admin_user: [200]
-  variables:
-    normal_user_1_id: "${NORMAL_USER_1_ID}"
-    normal_user_2_id: "${NORMAL_USER_2_ID}"
+  endpoints: []
+  variables: {}
 
 api_import:
   files: []
 
 authorization:
-  diff_endpoints:
-    - "/auth/me"
-    - "/user/profile"
-    - "/users"
-    - "/admin"
+  diff_endpoints: []
   mass_assignment_endpoints: []
   mass_assignment_payload:
     name: "Test User"
@@ -416,10 +367,7 @@ file_upload:
   upload_endpoints: []
 
 graphql:
-  paths:
-    - "/graphql"
-    - "/api/graphql"
-    - "/graphiql"
+  paths: []
 
 websocket:
   rooms: []
@@ -498,11 +446,7 @@ paths:
     - "/.ssh/id_rsa"
 
 api:
-  endpoints:
-    - "/auth/me"
-    - "/contact"
-    - "/users"
-    - "/orders"
+  endpoints: []
 
 xss_pages:
     - "/search"

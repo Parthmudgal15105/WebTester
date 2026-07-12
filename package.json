@@ -1,0 +1,5 @@
+{
+  "scripts": {
+    "scan": "python -m security_scanner"
+  }
+}
