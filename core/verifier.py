@@ -6,17 +6,17 @@ evidence checks used by the scanner so owners can confirm whether reported
 findings still reproduce.
 """
 
-import json
-from pathlib import Path
 from urllib.parse import urlparse
 
+from core.fingerprints import fingerprint_for_report_item
+from core.report_diff import load_report
 from core.response_classifier import ResponseType, classify_response
 from scanners.auth import _parse_json, _private_data_keys
 from scanners.exposed_files import file_content_match
 
 
 def verify_report(client, report_path, finding_index=None):
-    report = json.loads(Path(report_path).read_text(encoding="utf-8"))
+    report = load_report(report_path)
     findings = report.get("findings", [])
     if finding_index is not None:
         findings = [findings[int(finding_index)]]
@@ -76,7 +76,9 @@ def _verify_auth(client, finding):
         private_keys = _private_data_keys(_parse_json(res))
         if private_keys:
             return _result(finding, "reproduced", f"200 JSON with private fields: {private_keys}")
-        return _result(finding, "needs_manual_review", "200 JSON returned, but private data indicators were not present.")
+        return _result(
+            finding, "needs_manual_review", "200 JSON returned, but private data indicators were not present."
+        )
 
     return _result(finding, "not_reproduced", f"Response type {classification['type']} with status {res.status_code}.")
 
@@ -105,6 +107,7 @@ def _verify_basic_response(client, finding):
 
 def _result(finding, status, evidence):
     return {
+        "fingerprint": fingerprint_for_report_item(finding),
         "title": finding.get("title"),
         "url": finding.get("url"),
         "verification_status": status,

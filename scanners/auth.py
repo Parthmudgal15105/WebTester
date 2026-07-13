@@ -35,14 +35,46 @@ PRIVATE_DATA_KEYS = {
 def scan_auth(client, base_url, protected_endpoints, baseline_404=None, api_base_confirmed=True):
     findings = []
     suppressed_paths = set()
-    fake_token = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlRlc3QiLCJpYXQiOjE1MTYyMzkwMjJ9."
+    fake_token = (
+        "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IlRlc3QiLCJpYXQiOjE1MTYyMzkwMjJ9."
+    )
 
     tests = [
-        ("missing auth", {}, "Endpoint accessible without auth", "Require authentication middleware on all protected routes.", "CWE-306"),
-        ("fake bearer token", {"Authorization": f"Bearer {fake_token}"}, "Endpoint accepts fake token", "Validate JWT signature, expiry, issuer, and audience on every request.", "CWE-287"),
-        ("invalid auth header", {"Authorization": "Bearer invalid_123"}, "Endpoint accepts explicitly invalid auth header", "Reject malformed or invalid bearer tokens.", "CWE-287"),
-        ("invalid cookie", {"Cookie": "session=invalid_abc"}, "Endpoint accepts invalid Cookie", "Validate session IDs server-side before returning protected data.", "CWE-287"),
-        ("empty auth header", {"Authorization": ""}, "Endpoint accepts empty auth header", "Reject requests with missing or empty auth tokens.", "CWE-287"),
+        (
+            "missing auth",
+            {},
+            "Endpoint accessible without auth",
+            "Require authentication middleware on all protected routes.",
+            "CWE-306",
+        ),
+        (
+            "fake bearer token",
+            {"Authorization": f"Bearer {fake_token}"},
+            "Endpoint accepts fake token",
+            "Validate JWT signature, expiry, issuer, and audience on every request.",
+            "CWE-287",
+        ),
+        (
+            "invalid auth header",
+            {"Authorization": "Bearer invalid_123"},
+            "Endpoint accepts explicitly invalid auth header",
+            "Reject malformed or invalid bearer tokens.",
+            "CWE-287",
+        ),
+        (
+            "invalid cookie",
+            {"Cookie": "session=invalid_abc"},
+            "Endpoint accepts invalid Cookie",
+            "Validate session IDs server-side before returning protected data.",
+            "CWE-287",
+        ),
+        (
+            "empty auth header",
+            {"Authorization": ""},
+            "Endpoint accepts empty auth header",
+            "Reject requests with missing or empty auth tokens.",
+            "CWE-287",
+        ),
     ]
 
     for endpoint in protected_endpoints:
@@ -62,21 +94,23 @@ def scan_auth(client, base_url, protected_endpoints, baseline_404=None, api_base
                 continue
 
             if res.status_code >= 500:
-                findings.append(Finding(
-                    title=f"Invalid auth probe causes server error: {endpoint}",
-                    severity="Medium",
-                    category="Error Handling",
-                    description="An authentication probe caused a server error instead of a clean 401/403.",
-                    evidence=_evidence(res, classification, f"Auth test: {test_name}"),
-                    recommendation="Return 401/403 for invalid credentials and handle token parsing errors safely.",
-                    url=url,
-                    confidence="Medium",
-                    status="suspected",
-                    response_type=response_type,
-                    manual_verification_required=True,
-                    false_positive_risk="Medium",
-                    cwe_id="CWE-391",
-                ))
+                findings.append(
+                    Finding(
+                        title=f"Invalid auth probe causes server error: {endpoint}",
+                        severity="Medium",
+                        category="Error Handling",
+                        description="An authentication probe caused a server error instead of a clean 401/403.",
+                        evidence=_evidence(res, classification, f"Auth test: {test_name}"),
+                        recommendation="Return 401/403 for invalid credentials and handle token parsing errors safely.",
+                        url=url,
+                        confidence="Medium",
+                        status="suspected",
+                        response_type=response_type,
+                        manual_verification_required=True,
+                        false_positive_risk="Medium",
+                        cwe_id="CWE-391",
+                    )
+                )
                 continue
 
             if res.status_code != 200:
@@ -95,53 +129,59 @@ def scan_auth(client, base_url, protected_endpoints, baseline_404=None, api_base
             private_keys = _private_data_keys(parsed)
 
             if private_keys:
-                findings.append(Finding(
-                    title=f"Authentication bypass confirmed: {endpoint}",
-                    severity="Critical",
-                    category="Authentication",
-                    description=f"Protected endpoint returned private JSON data during {test_name}.",
-                    evidence=_evidence(
-                        res,
-                        classification,
-                        f"Auth test: {test_name}; private JSON fields: {', '.join(private_keys)}",
-                    ),
-                    recommendation=recommendation,
-                    url=url,
-                    confidence="High",
-                    status="confirmed",
-                    response_type=response_type,
-                    manual_verification_required=False,
-                    false_positive_risk="Low",
-                    cwe_id=cwe_id,
-                    owasp_category="A07:2021 Identification and Authentication Failures",
-                    verification_steps=[
-                        f"curl -i -H 'Accept: application/json' '{url}'",
-                    ],
-                ))
+                findings.append(
+                    Finding(
+                        title=f"Authentication bypass confirmed: {endpoint}",
+                        severity="Critical",
+                        category="Authentication",
+                        description=f"Protected endpoint returned private JSON data during {test_name}.",
+                        evidence=_evidence(
+                            res,
+                            classification,
+                            f"Auth test: {test_name}; private JSON fields: {', '.join(private_keys)}",
+                        ),
+                        recommendation=recommendation,
+                        url=url,
+                        confidence="High",
+                        status="confirmed",
+                        response_type=response_type,
+                        manual_verification_required=False,
+                        false_positive_risk="Low",
+                        cwe_id=cwe_id,
+                        owasp_category="A07:2021 Identification and Authentication Failures",
+                        verification_steps=[
+                            f"curl -i -H 'Accept: application/json' '{url}'",
+                        ],
+                    )
+                )
             else:
-                findings.append(Finding(
-                    title=f"200 JSON response from protected endpoint needs review: {endpoint}",
-                    severity="Medium",
-                    category="Authentication",
-                    description=f"Protected endpoint returned JSON during {test_name}, but private data indicators were not present.",
-                    evidence=_evidence(res, classification, f"Auth test: {test_name}; no private JSON data indicators found"),
-                    recommendation="Manually confirm whether this endpoint is public. Require auth if it returns user-specific data.",
-                    url=url,
-                    confidence="Medium",
-                    status="suspected",
-                    response_type=response_type,
-                    manual_verification_required=True,
-                    false_positive_risk="Medium",
-                    cwe_id="CWE-306",
-                    owasp_category="A07:2021 Identification and Authentication Failures",
-                ))
+                findings.append(
+                    Finding(
+                        title=f"200 JSON response from protected endpoint needs review: {endpoint}",
+                        severity="Medium",
+                        category="Authentication",
+                        description=f"Protected endpoint returned JSON during {test_name}, but private data indicators were not present.",
+                        evidence=_evidence(
+                            res, classification, f"Auth test: {test_name}; no private JSON data indicators found"
+                        ),
+                        recommendation="Manually confirm whether this endpoint is public. Require auth if it returns user-specific data.",
+                        url=url,
+                        confidence="Medium",
+                        status="suspected",
+                        response_type=response_type,
+                        manual_verification_required=True,
+                        false_positive_risk="Medium",
+                        cwe_id="CWE-306",
+                        owasp_category="A07:2021 Identification and Authentication Failures",
+                    )
+                )
 
     return findings
 
 
 def scan_role_and_idor(client_by_profile, base_url, second_user_urls=None, admin_endpoints=None, baseline_404=None):
     """Compare normal-user access to second-user and admin JSON API resources."""
-    findings = []
+    findings: list[Finding] = []
     normal_client = (client_by_profile or {}).get("normal_user_1") or (client_by_profile or {}).get("normal_user")
     if not normal_client:
         return findings
@@ -211,8 +251,9 @@ def _html_fallback_finding(endpoint, url, classification, api_base_confirmed):
     )
 
 
-def _access_control_probe(client, url, baseline_404, title, category, confirmed_severity,
-                          description, recommendation, cwe_id, owasp_category):
+def _access_control_probe(
+    client, url, baseline_404, title, category, confirmed_severity, description, recommendation, cwe_id, owasp_category
+):
     res = client.request("GET", url, headers={"Accept": "application/json"})
     if not res:
         return None

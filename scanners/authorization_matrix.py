@@ -160,28 +160,30 @@ def scan_authorization_matrix(
 
         anonymous_summary = profile_results.get("anonymous")
         if anonymous_summary and private_json_returned(anonymous_summary):
-            endpoint_findings.append(_finding(
-                title="Authentication bypass in authorization matrix",
-                severity="Critical",
-                category="Authorization Matrix",
-                description="Anonymous request received 200 JSON response containing private-data indicators.",
-                evidence={
-                    "url": url,
-                    "method": method,
-                    "profile": "anonymous",
-                    "status": anonymous_summary["status_code"],
-                    "private_keys": anonymous_summary.get("private_keys_present", []),
-                    "response_type": anonymous_summary["response_type"],
-                    "diff": diff,
-                },
-                recommendation="Require authentication middleware on this endpoint.",
-                url=url,
-                response_type=anonymous_summary["response_type"],
-                cwe_id="CWE-306",
-                owasp_category="A01:2021 Broken Access Control",
-                auth_profile="anonymous",
-                authenticated=False,
-            ))
+            endpoint_findings.append(
+                _finding(
+                    title="Authentication bypass in authorization matrix",
+                    severity="Critical",
+                    category="Authorization Matrix",
+                    description="Anonymous request received 200 JSON response containing private-data indicators.",
+                    evidence={
+                        "url": url,
+                        "method": method,
+                        "profile": "anonymous",
+                        "status": anonymous_summary["status_code"],
+                        "private_keys": anonymous_summary.get("private_keys_present", []),
+                        "response_type": anonymous_summary["response_type"],
+                        "diff": diff,
+                    },
+                    recommendation="Require authentication middleware on this endpoint.",
+                    url=url,
+                    response_type=anonymous_summary["response_type"],
+                    cwe_id="CWE-306",
+                    owasp_category="A01:2021 Broken Access Control",
+                    auth_profile="anonymous",
+                    authenticated=False,
+                )
+            )
             already_flagged_profiles.add("anonymous")
 
         for user_profile in ["normal_user_1", "normal_user_2"]:
@@ -192,37 +194,43 @@ def scan_authorization_matrix(
 
             if private_json_returned(summary):
                 idor = _looks_like_object_ownership_bypass(raw_path, expected, user_profile)
-                endpoint_findings.append(_finding(
-                    title="Possible IDOR/BOLA in authorization matrix" if idor else "Possible role bypass in authorization matrix",
-                    severity="Critical",
-                    category="Authorization Matrix",
-                    description=(
-                        f"{user_profile} received 200 JSON private-data response for an object it was expected not to access."
+                endpoint_findings.append(
+                    _finding(
+                        title="Possible IDOR/BOLA in authorization matrix"
                         if idor
-                        else f"{user_profile} received 200 JSON private-data response from an endpoint where access was not expected."
-                    ),
-                    evidence={
-                        "url": url,
-                        "method": method,
-                        "profile": user_profile,
-                        "expected": expected_statuses,
-                        "actual": summary["status_code"],
-                        "private_keys": summary.get("private_keys_present", []),
-                        "response_type": summary["response_type"],
-                        "diff": diff,
-                    },
-                    recommendation=(
-                        "Enforce object ownership checks on the backend for every user-controlled object identifier."
+                        else "Possible role bypass in authorization matrix",
+                        severity="Critical",
+                        category="Authorization Matrix",
+                        description=(
+                            f"{user_profile} received 200 JSON private-data response for an object it was expected not to access."
+                            if idor
+                            else f"{user_profile} received 200 JSON private-data response from an endpoint where access was not expected."
+                        ),
+                        evidence={
+                            "url": url,
+                            "method": method,
+                            "profile": user_profile,
+                            "expected": expected_statuses,
+                            "actual": summary["status_code"],
+                            "private_keys": summary.get("private_keys_present", []),
+                            "response_type": summary["response_type"],
+                            "diff": diff,
+                        },
+                        recommendation=(
+                            "Enforce object ownership checks on the backend for every user-controlled object identifier."
+                            if idor
+                            else "Enforce backend role checks. Do not rely on frontend route hiding."
+                        ),
+                        url=url,
+                        response_type=summary["response_type"],
+                        cwe_id="CWE-639" if idor else "CWE-862",
+                        owasp_category="API1:2023 Broken Object Level Authorization"
                         if idor
-                        else "Enforce backend role checks. Do not rely on frontend route hiding."
-                    ),
-                    url=url,
-                    response_type=summary["response_type"],
-                    cwe_id="CWE-639" if idor else "CWE-862",
-                    owasp_category="API1:2023 Broken Object Level Authorization" if idor else "A01:2021 Broken Access Control",
-                    auth_profile=user_profile,
-                    authenticated=True,
-                ))
+                        else "A01:2021 Broken Access Control",
+                        auth_profile=user_profile,
+                        authenticated=True,
+                    )
+                )
                 already_flagged_profiles.add(user_profile)
 
         for profile_name, summary in profile_results.items():
@@ -231,71 +239,81 @@ def scan_authorization_matrix(
             if expected_status_ok(summary["status_code"], expected, profile_name):
                 continue
             if _is_false_positive_response(summary):
-                endpoint_findings.append(_suppressed_finding(
-                    url,
-                    method,
-                    profile_name,
-                    expected.get(profile_name),
-                    summary,
-                ))
+                endpoint_findings.append(
+                    _suppressed_finding(
+                        url,
+                        method,
+                        profile_name,
+                        expected.get(profile_name),
+                        summary,
+                    )
+                )
                 continue
-            endpoint_findings.append(Finding(
-                title="Authorization matrix status mismatch",
-                severity="Medium",
-                category="Authorization Matrix",
-                description=f"{profile_name} received an unexpected status code.",
-                evidence=_evidence({
-                    "url": url,
-                    "method": method,
-                    "profile": profile_name,
-                    "expected": expected.get(profile_name),
-                    "actual": summary["status_code"],
-                    "response_type": summary["response_type"],
-                    "diff": diff,
-                }),
-                recommendation="Review the expected authorization behavior for this endpoint.",
-                url=url,
-                confidence="Medium",
-                status="suspected",
-                response_type=summary["response_type"],
-                manual_verification_required=True,
-                false_positive_risk="Medium",
-                cwe_id="CWE-863",
-                owasp_category="A01:2021 Broken Access Control",
-                auth_profile=profile_name,
-                authenticated=profile_name != "anonymous",
-                scanner="authorization_matrix",
-                metadata={"preserve_auth_profile": True, "matrix_endpoint": raw_path},
-            ))
-
-        for profile_name, summary in profile_results.items():
-            if summary.get("sensitive_keys_present") and summary.get("has_json"):
-                endpoint_findings.append(Finding(
-                    title="Sensitive fields exposed in API response",
-                    severity="High",
-                    category="Excessive Data Exposure",
-                    description="API response contains sensitive-looking fields.",
-                    evidence=_evidence({
-                        "url": url,
-                        "method": method,
-                        "profile": profile_name,
-                        "sensitive_keys": summary["sensitive_keys_present"],
-                        "response_type": summary["response_type"],
-                    }),
-                    recommendation="Remove sensitive fields from API responses. Never return secrets, password hashes, reset tokens, or private keys.",
+            endpoint_findings.append(
+                Finding(
+                    title="Authorization matrix status mismatch",
+                    severity="Medium",
+                    category="Authorization Matrix",
+                    description=f"{profile_name} received an unexpected status code.",
+                    evidence=_evidence(
+                        {
+                            "url": url,
+                            "method": method,
+                            "profile": profile_name,
+                            "expected": expected.get(profile_name),
+                            "actual": summary["status_code"],
+                            "response_type": summary["response_type"],
+                            "diff": diff,
+                        }
+                    ),
+                    recommendation="Review the expected authorization behavior for this endpoint.",
                     url=url,
-                    confidence="High",
-                    status="confirmed",
+                    confidence="Medium",
+                    status="suspected",
                     response_type=summary["response_type"],
-                    manual_verification_required=False,
-                    false_positive_risk="Low",
-                    cwe_id="CWE-200",
-                    owasp_category="API3:2023 Broken Object Property Level Authorization",
+                    manual_verification_required=True,
+                    false_positive_risk="Medium",
+                    cwe_id="CWE-863",
+                    owasp_category="A01:2021 Broken Access Control",
                     auth_profile=profile_name,
                     authenticated=profile_name != "anonymous",
                     scanner="authorization_matrix",
                     metadata={"preserve_auth_profile": True, "matrix_endpoint": raw_path},
-                ))
+                )
+            )
+
+        for profile_name, summary in profile_results.items():
+            if summary.get("sensitive_keys_present") and summary.get("has_json"):
+                endpoint_findings.append(
+                    Finding(
+                        title="Sensitive fields exposed in API response",
+                        severity="High",
+                        category="Excessive Data Exposure",
+                        description="API response contains sensitive-looking fields.",
+                        evidence=_evidence(
+                            {
+                                "url": url,
+                                "method": method,
+                                "profile": profile_name,
+                                "sensitive_keys": summary["sensitive_keys_present"],
+                                "response_type": summary["response_type"],
+                            }
+                        ),
+                        recommendation="Remove sensitive fields from API responses. Never return secrets, password hashes, reset tokens, or private keys.",
+                        url=url,
+                        confidence="High",
+                        status="confirmed",
+                        response_type=summary["response_type"],
+                        manual_verification_required=False,
+                        false_positive_risk="Low",
+                        cwe_id="CWE-200",
+                        owasp_category="API3:2023 Broken Object Property Level Authorization",
+                        auth_profile=profile_name,
+                        authenticated=profile_name != "anonymous",
+                        scanner="authorization_matrix",
+                        metadata={"preserve_auth_profile": True, "matrix_endpoint": raw_path},
+                    )
+                )
 
         findings.extend(endpoint_findings)
         row["finding"] = _row_finding(endpoint_findings, row)
@@ -376,9 +394,7 @@ def _looks_like_object_ownership_bypass(raw_path, expected, profile_name):
 
 
 def _is_false_positive_response(summary):
-    return summary.get("status_code") == 200 and (
-        is_html_fallback_type(summary.get("response_type"))
-    )
+    return summary.get("status_code") == 200 and (is_html_fallback_type(summary.get("response_type")))
 
 
 def _classify_response(classify_response_func, response, baseline_404):
@@ -394,14 +410,16 @@ def _suppressed_finding(url, method, profile_name, expected, summary):
         severity="Info",
         category="Authorization Matrix",
         description="The endpoint returned 200, but response classification indicates fallback, login, redirect, or non-API content.",
-        evidence=_evidence({
-            "url": url,
-            "method": method,
-            "profile": profile_name,
-            "expected": expected,
-            "actual": summary.get("status_code"),
-            "response_type": summary.get("response_type"),
-        }),
+        evidence=_evidence(
+            {
+                "url": url,
+                "method": method,
+                "profile": profile_name,
+                "expected": expected,
+                "actual": summary.get("status_code"),
+                "response_type": summary.get("response_type"),
+            }
+        ),
         recommendation="Confirm the configured endpoint path is an API route and not a frontend route fallback.",
         url=url,
         confidence="High",
@@ -418,8 +436,20 @@ def _suppressed_finding(url, method, profile_name, expected, summary):
     )
 
 
-def _finding(title, severity, category, description, evidence, recommendation, url,
-             response_type, cwe_id, owasp_category, auth_profile, authenticated):
+def _finding(
+    title,
+    severity,
+    category,
+    description,
+    evidence,
+    recommendation,
+    url,
+    response_type,
+    cwe_id,
+    owasp_category,
+    auth_profile,
+    authenticated,
+):
     return Finding(
         title=title,
         severity=severity,

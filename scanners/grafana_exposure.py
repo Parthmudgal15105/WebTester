@@ -40,14 +40,16 @@ def scan_grafana_exposure(client, base_url, baseline_404=None, homepage_response
         matched = _matched_keywords(res)
         version = extract_grafana_version(res)
         if matched or version:
-            observations.append({
-                "path": path,
-                "url": url,
-                "response": res,
-                "classification": classification,
-                "matched": matched,
-                "version": version,
-            })
+            observations.append(
+                {
+                    "path": path,
+                    "url": url,
+                    "response": res,
+                    "classification": classification,
+                    "matched": matched,
+                    "version": version,
+                }
+            )
 
     if not observations:
         return []
@@ -130,7 +132,9 @@ def _grafana_version_finding(base_url, observations, version):
         confidence="High" if sample["matched"] else "Medium",
         category="Vulnerable and Outdated Components",
         description="A visible Grafana version is in a range associated with historical plugin traversal file disclosure risk.",
-        evidence=_evidence(observations, sorted({keyword for obs in observations for keyword in obs["matched"]}), [version]),
+        evidence=_evidence(
+            observations, sorted({keyword for obs in observations for keyword in obs["matched"]}), [version]
+        ),
         recommendation="Upgrade Grafana to a fixed version, restrict public access, and rotate secrets if file disclosure is suspected.",
         url=sample["url"] or base_url,
         status="suspected",
@@ -146,7 +150,9 @@ def _grafana_version_finding(base_url, observations, version):
 
 def _matched_keywords(response):
     headers = getattr(response, "headers", {}) or {}
-    haystack = " ".join(f"{key}: {value}" for key, value in headers.items()) + "\n" + (getattr(response, "text", "") or "")
+    haystack = (
+        " ".join(f"{key}: {value}" for key, value in headers.items()) + "\n" + (getattr(response, "text", "") or "")
+    )
     haystack_lower = haystack.lower()
     return [keyword for keyword in GRAFANA_KEYWORDS if keyword.lower() in haystack_lower]
 

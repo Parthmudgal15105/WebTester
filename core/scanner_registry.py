@@ -626,7 +626,8 @@ def resolve_active_scanners(
     valid = [scanner for scanner in selected if scanner not in invalid]
 
     blocked = [
-        scanner for scanner in valid
+        scanner
+        for scanner in valid
         if SCANNER_METADATA[scanner]["risk_level"] == RISK_AGGRESSIVE and not i_have_permission
     ]
     active = [scanner for scanner in valid if scanner not in blocked]
@@ -640,10 +641,7 @@ def resolve_active_scanners(
 
 
 def aggressive_scanners(scanners: Iterable[str]) -> List[str]:
-    return [
-        scanner for scanner in scanners
-        if SCANNER_METADATA.get(scanner, {}).get("risk_level") == RISK_AGGRESSIVE
-    ]
+    return [scanner for scanner in scanners if SCANNER_METADATA.get(scanner, {}).get("risk_level") == RISK_AGGRESSIVE]
 
 
 def _split_csv(value: str) -> List[str]:

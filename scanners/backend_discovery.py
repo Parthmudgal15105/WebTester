@@ -43,8 +43,18 @@ OPENAPI_PATHS = [
 METADATA_PATHS = ["/robots.txt", "/sitemap.xml"]
 SUBDOMAIN_PREFIXES = ["api", "backend", "server", "app", "admin", "auth"]
 SENSITIVE_JSON_KEYS = {
-    "email", "phone", "token", "password", "secret", "apikey", "apiKey",
-    "accessToken", "refreshToken", "user_id", "role", "isAdmin",
+    "email",
+    "phone",
+    "token",
+    "password",
+    "secret",
+    "apikey",
+    "apiKey",
+    "accessToken",
+    "refreshToken",
+    "user_id",
+    "role",
+    "isAdmin",
 }
 PUBLIC_JSON_KEYS = {"status", "ok", "health", "version", "name", "description", "title"}
 
@@ -78,13 +88,14 @@ def discover_backend_targets(
         include_external_linked,
         max_discovered_targets,
     )
-    _add_external_dependencies_from_text(targets, html, base_url, "html", "Third-party dependency URL found in HTML", max_discovered_targets)
+    _add_external_dependencies_from_text(
+        targets, html, base_url, "html", "Third-party dependency URL found in HTML", max_discovered_targets
+    )
     _add_targets_from_headers(targets, homepage, base_url, include_external_linked, max_discovered_targets)
 
-    script_urls = [
-        script for script in extract_script_urls(html, base_url)
-        if _same_origin(script, base_url)
-    ][:max(0, int(max_js_files))]
+    script_urls = [script for script in extract_script_urls(html, base_url) if _same_origin(script, base_url)][
+        : max(0, int(max_js_files))
+    ]
     for script_url in script_urls:
         res = client.request("GET", script_url)
         if not res or getattr(res, "status_code", None) != 200:
@@ -133,21 +144,23 @@ def scan_discovered_api_endpoint(client, target):
 
     status = getattr(res, "status_code", None)
     if status in (401, 403):
-        return [Finding(
-            title="Discovered API endpoint appears protected",
-            severity="Info",
-            confidence="High",
-            category="API Discovery",
-            description="The discovered endpoint returned an authentication or authorization denial.",
-            evidence=f"URL: {target.url}\nStatus: {status}\nSource: {target.source}",
-            recommendation="No action needed if this endpoint is intended to require authentication.",
-            url=target.url,
-            status="informational",
-            verified=False,
-            false_positive_risk="Low",
-            scanner="backend_discovery",
-            safe_check=True,
-        )]
+        return [
+            Finding(
+                title="Discovered API endpoint appears protected",
+                severity="Info",
+                confidence="High",
+                category="API Discovery",
+                description="The discovered endpoint returned an authentication or authorization denial.",
+                evidence=f"URL: {target.url}\nStatus: {status}\nSource: {target.source}",
+                recommendation="No action needed if this endpoint is intended to require authentication.",
+                url=target.url,
+                status="informational",
+                verified=False,
+                false_positive_risk="Low",
+                scanner="backend_discovery",
+                safe_check=True,
+            )
+        ]
 
     classification = classify_response(res)
     if status != 200 or classification["type"] != ResponseType.JSON_API:
@@ -162,31 +175,33 @@ def scan_discovered_api_endpoint(client, target):
     if not sensitive_keys or _looks_like_public_json(data, sensitive_keys):
         return []
 
-    return [Finding(
-        title="Public API endpoint returned sensitive-looking data",
-        severity="High",
-        confidence="High" if len(sensitive_keys) >= 2 else "Medium",
-        category="API Exposure",
-        description="A discovered unauthenticated API endpoint returned JSON with sensitive-looking field names.",
-        evidence=(
-            f"URL: {target.url}\n"
-            f"Status: {status}\n"
-            f"Sensitive-looking keys: {sensitive_keys}\n"
-            f"Source: {target.source}\n"
-            f"Sample keys only; values redacted/not stored."
-        ),
-        recommendation="Require authentication/authorization for sensitive API responses and avoid exposing secrets or user data.",
-        url=target.url,
-        status="suspected",
-        verified=False,
-        response_type=classification["type"],
-        manual_verification_required=True,
-        false_positive_risk="Medium",
-        cwe_id="CWE-200",
-        owasp_category="A01:2021-Broken Access Control",
-        scanner="backend_discovery",
-        safe_check=True,
-    )]
+    return [
+        Finding(
+            title="Public API endpoint returned sensitive-looking data",
+            severity="High",
+            confidence="High" if len(sensitive_keys) >= 2 else "Medium",
+            category="API Exposure",
+            description="A discovered unauthenticated API endpoint returned JSON with sensitive-looking field names.",
+            evidence=(
+                f"URL: {target.url}\n"
+                f"Status: {status}\n"
+                f"Sensitive-looking keys: {sensitive_keys}\n"
+                f"Source: {target.source}\n"
+                f"Sample keys only; values redacted/not stored."
+            ),
+            recommendation="Require authentication/authorization for sensitive API responses and avoid exposing secrets or user data.",
+            url=target.url,
+            status="suspected",
+            verified=False,
+            response_type=classification["type"],
+            manual_verification_required=True,
+            false_positive_risk="Medium",
+            cwe_id="CWE-200",
+            owasp_category="A01:2021-Broken Access Control",
+            scanner="backend_discovery",
+            safe_check=True,
+        )
+    ]
 
 
 def _add_targets_from_urls(targets, urls, base_url, source, evidence, include_external_linked, max_targets):
@@ -220,13 +235,31 @@ def _add_targets_from_headers(targets, response, base_url, include_external_link
         for raw_url in re.findall(r"https?://[^<>,;\s]+", value):
             normalized = normalize_discovered_url(raw_url, base_url)
             if normalized and is_probable_api_url(normalized):
-                _add_target(targets, normalized, base_url, "header", f"{header} header referenced API-like URL", include_external_linked, max_targets)
+                _add_target(
+                    targets,
+                    normalized,
+                    base_url,
+                    "header",
+                    f"{header} header referenced API-like URL",
+                    include_external_linked,
+                    max_targets,
+                )
     link_header = headers.get("Link", "")
     if 'rel="https://api.w.org/"' in link_header:
         for raw_url in re.findall(r"<([^>]+)>", link_header):
             normalized = normalize_discovered_url(raw_url, base_url)
             if normalized:
-                _add_target(targets, normalized, base_url, "header", "WordPress REST API Link header", include_external_linked, max_targets, forced_type="wordpress_api", forced_confidence="High")
+                _add_target(
+                    targets,
+                    normalized,
+                    base_url,
+                    "header",
+                    "WordPress REST API Link header",
+                    include_external_linked,
+                    max_targets,
+                    forced_type="wordpress_api",
+                    forced_confidence="High",
+                )
 
 
 def _discover_from_metadata_path(client, targets, base_url, path, include_external_linked, max_targets):
@@ -237,11 +270,27 @@ def _discover_from_metadata_path(client, targets, base_url, path, include_extern
     for url in re.findall(r"https?://[^\s<>\"]+", text):
         normalized = normalize_discovered_url(url, base_url)
         if normalized and is_probable_api_url(normalized):
-            _add_target(targets, normalized, base_url, "sitemap" if path.endswith(".xml") else "robots", f"API-like URL found in {path}", include_external_linked, max_targets)
+            _add_target(
+                targets,
+                normalized,
+                base_url,
+                "sitemap" if path.endswith(".xml") else "robots",
+                f"API-like URL found in {path}",
+                include_external_linked,
+                max_targets,
+            )
     for match in re.findall(r"(?im)^\s*(?:Disallow|Allow|Sitemap|loc):\s*([^\s]+)", text):
         normalized = normalize_discovered_url(match, base_url)
         if normalized and is_probable_api_url(normalized):
-            _add_target(targets, normalized, base_url, "sitemap" if path.endswith(".xml") else "robots", f"API-like path found in {path}", include_external_linked, max_targets)
+            _add_target(
+                targets,
+                normalized,
+                base_url,
+                "sitemap" if path.endswith(".xml") else "robots",
+                f"API-like path found in {path}",
+                include_external_linked,
+                max_targets,
+            )
 
 
 def _discover_openapi(client, targets, base_url, include_external_linked, max_targets):
@@ -254,20 +303,60 @@ def _discover_openapi(client, targets, base_url, include_external_linked, max_ta
         text = getattr(res, "text", "") or ""
         openapi = _parse_openapi_json(res)
         if openapi:
-            _add_target(targets, url, base_url, "openapi", f"Valid OpenAPI document found at {path}", include_external_linked, max_targets, forced_type="docs", forced_confidence="High")
+            _add_target(
+                targets,
+                url,
+                base_url,
+                "openapi",
+                f"Valid OpenAPI document found at {path}",
+                include_external_linked,
+                max_targets,
+                forced_type="docs",
+                forced_confidence="High",
+            )
             for server in openapi.get("servers", []) or []:
                 if isinstance(server, dict):
                     server_url = normalize_discovered_url(str(server.get("url", "")), base_url)
                     if server_url:
-                        _add_target(targets, server_url, base_url, "openapi", f"OpenAPI server URL from {path}", include_external_linked, max_targets, forced_type="api_base", forced_confidence="High")
+                        _add_target(
+                            targets,
+                            server_url,
+                            base_url,
+                            "openapi",
+                            f"OpenAPI server URL from {path}",
+                            include_external_linked,
+                            max_targets,
+                            forced_type="api_base",
+                            forced_confidence="High",
+                        )
             for endpoint_path in list((openapi.get("paths") or {}).keys())[:20]:
                 if isinstance(endpoint_path, str):
                     endpoint_url = normalize_discovered_url(endpoint_path, base_url)
                     if endpoint_url:
-                        _add_target(targets, endpoint_url, base_url, "openapi", f"OpenAPI path from {path}", include_external_linked, max_targets, forced_type=_target_type(endpoint_url), forced_confidence="Medium")
+                        _add_target(
+                            targets,
+                            endpoint_url,
+                            base_url,
+                            "openapi",
+                            f"OpenAPI path from {path}",
+                            include_external_linked,
+                            max_targets,
+                            forced_type=_target_type(endpoint_url),
+                            forced_confidence="Medium",
+                        )
             findings.append(_openapi_finding(url, res, path, openapi))
         elif any(marker in text.lower() for marker in ("swagger ui", "openapi", "api documentation")):
-            _add_target(targets, url, base_url, "openapi", f"API documentation markers found at {path}", include_external_linked, max_targets, forced_type="docs", forced_confidence="Medium")
+            _add_target(
+                targets,
+                url,
+                base_url,
+                "openapi",
+                f"API documentation markers found at {path}",
+                include_external_linked,
+                max_targets,
+                forced_type="docs",
+                forced_confidence="Medium",
+            )
     return findings
 
 
@@ -295,7 +384,17 @@ def _discover_subdomain_candidates(client, targets, base_url, max_targets):
         candidate = f"{parsed.scheme}://{prefix}.{domain}"
         res = client.request("HEAD", candidate)
         if res and getattr(res, "status_code", 0) < 500:
-            _add_target(targets, candidate, base_url, "subdomain_guess", "Common backend subdomain responded to HEAD /", False, max_targets, forced_type="api_base", forced_confidence="Low")
+            _add_target(
+                targets,
+                candidate,
+                base_url,
+                "subdomain_guess",
+                "Common backend subdomain responded to HEAD /",
+                False,
+                max_targets,
+                forced_type="api_base",
+                forced_confidence="Low",
+            )
 
 
 def _same_origin(url, base_url):
@@ -304,7 +403,17 @@ def _same_origin(url, base_url):
     return parsed.scheme == base.scheme and parsed.netloc == base.netloc
 
 
-def _add_target(targets, url, base_url, source, evidence, include_external_linked, max_targets, forced_type=None, forced_confidence=None):
+def _add_target(
+    targets,
+    url,
+    base_url,
+    source,
+    evidence,
+    include_external_linked,
+    max_targets,
+    forced_type=None,
+    forced_confidence=None,
+):
     if len(targets) >= max_targets:
         return
     normalized = normalize_discovered_url(url, base_url)
@@ -314,14 +423,16 @@ def _add_target(targets, url, base_url, source, evidence, include_external_linke
     if target_type == "unknown" and not is_probable_api_url(normalized):
         return
     in_scope = _is_in_scope(normalized, base_url, source, include_external_linked)
-    targets.append(DiscoveredTarget(
-        url=normalized,
-        type="external_dependency" if is_third_party_noise(normalized) else target_type,
-        source=source,
-        confidence=forced_confidence or _confidence(normalized, source, in_scope),
-        evidence=redact_evidence(evidence, max_length=240),
-        in_scope=in_scope,
-    ))
+    targets.append(
+        DiscoveredTarget(
+            url=normalized,
+            type="external_dependency" if is_third_party_noise(normalized) else target_type,
+            source=source,
+            confidence=forced_confidence or _confidence(normalized, source, in_scope),
+            evidence=redact_evidence(evidence, max_length=240),
+            in_scope=in_scope,
+        )
+    )
 
 
 def _is_in_scope(url, base_url, source, include_external_linked):
@@ -337,7 +448,10 @@ def _is_in_scope(url, base_url, source, include_external_linked):
         base_label = (get_registrable_domain(base_url).split(".")[0] or "").lower()
         if base_label and base_label in parsed.netloc.lower():
             return True
-        platform = any(marker in parsed.netloc.lower() for marker in ("azurewebsites.net", "herokuapp.com", "onrender.com", "vercel.app", "netlify.app"))
+        platform = any(
+            marker in parsed.netloc.lower()
+            for marker in ("azurewebsites.net", "herokuapp.com", "onrender.com", "vercel.app", "netlify.app")
+        )
         return platform or include_external_linked
     return False
 
@@ -355,7 +469,9 @@ def _target_type(url):
         return "auth"
     if any(marker in path for marker in ("/api", "/v1", "/v2", "/v3", "/trpc", "/rest")):
         return "api_endpoint"
-    if host.startswith(("api.", "backend.", "server.", "auth.")) or any(marker in host for marker in ("-api.", "azurewebsites.net", "herokuapp.com", "onrender.com")):
+    if host.startswith(("api.", "backend.", "server.", "auth.")) or any(
+        marker in host for marker in ("-api.", "azurewebsites.net", "herokuapp.com", "onrender.com")
+    ):
         return "api_base"
     return "unknown"
 

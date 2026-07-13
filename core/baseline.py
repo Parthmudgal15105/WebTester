@@ -5,7 +5,7 @@ Baseline response helpers for false-positive reduction.
 from difflib import SequenceMatcher
 from typing import Any, Optional
 
-from core.response_classifier import ResponseType, classify_response, normalize_body
+from core.response_classifier import ResponseType, classify_response, normalize_body, response_fingerprint
 from core.scan_context import ScanContext
 from core.utils import get_baseline_404
 
@@ -16,7 +16,7 @@ def build_scan_baselines(client, frontend_url: str, api_base_url: str, api_base_
     frontend_baseline_404 = get_baseline_404(client, frontend_url)
     api_baseline_404 = frontend_baseline_404 if api_base_url == frontend_url else get_baseline_404(client, api_base_url)
 
-    return ScanContext(
+    context = ScanContext(
         target_url=frontend_url,
         api_base_url=api_base_url,
         api_base_confirmed=api_base_confirmed,
@@ -24,6 +24,12 @@ def build_scan_baselines(client, frontend_url: str, api_base_url: str, api_base_
         frontend_baseline_404=frontend_baseline_404,
         api_baseline_404=api_baseline_404,
     )
+    context.metadata["baseline_fingerprints"] = {
+        "homepage": response_fingerprint(homepage_response),
+        "frontend_missing_path": response_fingerprint(frontend_baseline_404),
+        "api_missing_path": response_fingerprint(api_baseline_404),
+    }
+    return context
 
 
 def is_same_as_homepage(response: Any, homepage_response: Optional[Any], min_similarity: float = 0.92) -> bool:

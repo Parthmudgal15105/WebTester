@@ -26,10 +26,7 @@ def run_endpoints_preview(config_path="config.yaml"):
     config = resolve_env_placeholders(raw_config)
     target_cfg = config.get("target", {})
     api_base_url = (
-        target_cfg.get("api_base_url")
-        or target_cfg.get("frontend_url")
-        or target_cfg.get("base_url")
-        or ""
+        target_cfg.get("api_base_url") or target_cfg.get("frontend_url") or target_cfg.get("base_url") or ""
     ).rstrip("/")
 
     if not api_base_url:
@@ -62,12 +59,14 @@ def run_endpoints_preview(config_path="config.yaml"):
         # Check for duplicate prefix.
         stripped = path.strip("/")
         if base_path and (stripped == base_path or stripped.startswith(base_path + "/")):
-            suggested = "/" + stripped[len(base_path):].lstrip("/")
-            warnings.append({
-                "section": section,
-                "path": path,
-                "suggested": suggested or "/",
-            })
+            suggested = "/" + stripped[len(base_path) :].lstrip("/")
+            warnings.append(
+                {
+                    "section": section,
+                    "path": path,
+                    "suggested": suggested or "/",
+                }
+            )
 
     if warnings:
         print()

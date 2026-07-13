@@ -145,9 +145,12 @@ def _increase_conditions(finding: ObservedFinding) -> list[str]:
 def _decrease_conditions(finding: ObservedFinding) -> list[str]:
     conditions = []
     if not finding.compensating_controls:
-        conditions.append("RLS, object-level authorization, signed URLs, rate limits, or logging scrubbers are verified.")
+        conditions.append(
+            "RLS, object-level authorization, signed URLs, rate limits, or logging scrubbers are verified."
+        )
     if finding.exposure == "public_internet":
         conditions.append("The affected surface is confirmed to require authentication or is internal-only.")
-    conditions.append("The finding is shown to be a test fixture, unreachable code path, or intentionally public low-risk data.")
+    conditions.append(
+        "The finding is shown to be a test fixture, unreachable code path, or intentionally public low-risk data."
+    )
     return conditions
-

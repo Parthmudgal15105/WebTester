@@ -146,4 +146,3 @@ def taxonomy_for(attack_class: str) -> AttackClass:
             [attack_class.replace("_", " ")],
         ),
     )
-

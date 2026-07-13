@@ -14,7 +14,9 @@ CONTENT_TYPE_RE = re.compile(r"(?im)^Content-Type:\s*([^\n]+)")
 RESPONSE_TYPE_RE = re.compile(r"(?im)^Response Type:\s*([^\n]+)")
 
 
-def capture_http_evidence(method, url, response=None, client=None, matched_evidence="", request_headers=None, request_body=None):
+def capture_http_evidence(
+    method, url, response=None, client=None, matched_evidence="", request_headers=None, request_body=None
+):
     parsed = urlparse(url or "")
     path = parsed.path or "/"
     if parsed.query:
@@ -62,7 +64,7 @@ def enrich_finding_evidence(finding):
     if parsed.query:
         path = f"{path}?{parsed.query}"
 
-    structured = (getattr(finding, "metadata", {}) or {}).get("http_evidence") or {
+    structured = {
         "request": f"{str(method).upper()} {path}",
         "url": url,
         "auth_profile": getattr(finding, "auth_profile", "anonymous"),
@@ -73,16 +75,25 @@ def enrich_finding_evidence(finding):
         "matched_evidence": redact_evidence(evidence, max_length=700),
         "redacted": True,
     }
+    existing = (getattr(finding, "metadata", {}) or {}).get("http_evidence")
+    if isinstance(existing, dict):
+        structured.update(existing)
     finding.metadata["http_evidence"] = structured
     if not getattr(finding, "request_sample", None):
         finding.request_sample = structured["request"]
     if not getattr(finding, "response_sample", None):
-        finding.response_sample = redact_evidence(json.dumps({
-            "status": status,
-            "content_type": content_type,
-            "response_type": response_type,
-            "matched_evidence": structured["matched_evidence"],
-        }, sort_keys=True), max_length=900)
+        finding.response_sample = redact_evidence(
+            json.dumps(
+                {
+                    "status": status,
+                    "content_type": content_type,
+                    "response_type": response_type,
+                    "matched_evidence": structured["matched_evidence"],
+                },
+                sort_keys=True,
+            ),
+            max_length=900,
+        )
     if not getattr(finding, "verification_steps", None):
         finding.verification_steps = safe_reproduction_steps(finding, structured)
     return finding
@@ -91,7 +102,10 @@ def enrich_finding_evidence(finding):
 def safe_reproduction_steps(finding, evidence):
     request = evidence.get("request") or "Send the same non-destructive request"
     expected = "Expected result should be an authorization denial, validation error, or sanitized response."
-    if "auth" in (getattr(finding, "category", "") or "").lower() or getattr(finding, "auth_profile", "") == "anonymous":
+    if (
+        "auth" in (getattr(finding, "category", "") or "").lower()
+        or getattr(finding, "auth_profile", "") == "anonymous"
+    ):
         expected = "Expected result should be 401 Unauthorized or 403 Forbidden."
     return [
         f"Send {request} using the stated auth profile: {evidence.get('auth_profile', 'anonymous')}.",

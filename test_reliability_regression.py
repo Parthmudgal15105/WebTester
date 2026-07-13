@@ -56,7 +56,9 @@ class ReliabilityRegressionTests(unittest.TestCase):
 
     def test_json_user_profile_without_auth_is_critical(self):
         body = json.dumps({"id": 1, "email": "user@example.com", "profile": {"role": "user"}})
-        client = FakeClient(lambda method, url, **kwargs: FakeResponse(200, body, {"Content-Type": "application/json"}, url))
+        client = FakeClient(
+            lambda method, url, **kwargs: FakeResponse(200, body, {"Content-Type": "application/json"}, url)
+        )
 
         findings = scan_auth(client, BASE, ["/api/v1/user/profile"])
 
@@ -64,7 +66,9 @@ class ReliabilityRegressionTests(unittest.TestCase):
 
     def test_401_invalid_token_is_safe(self):
         body = json.dumps({"error": "invalid token"})
-        client = FakeClient(lambda method, url, **kwargs: FakeResponse(401, body, {"Content-Type": "application/json"}, url))
+        client = FakeClient(
+            lambda method, url, **kwargs: FakeResponse(401, body, {"Content-Type": "application/json"}, url)
+        )
 
         findings = scan_auth(client, BASE, ["/api/v1/user/profile"])
 
@@ -81,7 +85,9 @@ class ReliabilityRegressionTests(unittest.TestCase):
     def test_valid_openapi_json_is_medium(self):
         def handler(method, url, **kwargs):
             if url.endswith("/openapi.json"):
-                return FakeResponse(200, json.dumps({"openapi": "3.0.0", "paths": {}}), {"Content-Type": "application/json"}, url)
+                return FakeResponse(
+                    200, json.dumps({"openapi": "3.0.0", "paths": {}}), {"Content-Type": "application/json"}, url
+                )
             return FakeResponse(404, "not found", {"Content-Type": "text/plain"}, url)
 
         findings = scan_api_discovery(FakeClient(handler), BASE, [], None)
@@ -113,24 +119,40 @@ class ReliabilityRegressionTests(unittest.TestCase):
         self.assertEqual(findings[0].status, "suspected")
 
     def test_error_leakage_requires_technical_pattern(self):
-        generic = FakeClient(lambda method, url, **kwargs: FakeResponse(200, "<html>404 New Relic</html>", {"Content-Type": "text/html"}, url))
+        generic = FakeClient(
+            lambda method, url, **kwargs: FakeResponse(
+                200, "<html>404 New Relic</html>", {"Content-Type": "text/html"}, url
+            )
+        )
         self.assertEqual(scan_error_leakage(generic, BASE, ["/api/search"]), [])
 
-        stack = FakeClient(lambda method, url, **kwargs: FakeResponse(500, "TypeError: bad\n    at app (/app/src/server.js:10:2)", {"Content-Type": "text/plain"}, url))
+        stack = FakeClient(
+            lambda method, url, **kwargs: FakeResponse(
+                500, "TypeError: bad\n    at app (/app/src/server.js:10:2)", {"Content-Type": "text/plain"}, url
+            )
+        )
         findings = scan_error_leakage(stack, BASE, ["/api/search"])
         self.assertTrue(any(f.status == "confirmed" for f in findings))
 
     def test_package_json_requires_valid_package_fields(self):
-        invalid = FakeClient(lambda method, url, **kwargs: FakeResponse(200, "<html>not package</html>", {"Content-Type": "text/html"}, url))
+        invalid = FakeClient(
+            lambda method, url, **kwargs: FakeResponse(
+                200, "<html>not package</html>", {"Content-Type": "text/html"}, url
+            )
+        )
         self.assertEqual(scan_exposed_files(invalid, BASE, ["/package.json"], None), [])
 
-        valid_body = json.dumps({
-            "name": "app",
-            "version": "1.0.0",
-            "scripts": {"build": "vite build"},
-            "dependencies": {"vite": "^5.0.0"},
-        })
-        valid = FakeClient(lambda method, url, **kwargs: FakeResponse(200, valid_body, {"Content-Type": "application/json"}, url))
+        valid_body = json.dumps(
+            {
+                "name": "app",
+                "version": "1.0.0",
+                "scripts": {"build": "vite build"},
+                "dependencies": {"vite": "^5.0.0"},
+            }
+        )
+        valid = FakeClient(
+            lambda method, url, **kwargs: FakeResponse(200, valid_body, {"Content-Type": "application/json"}, url)
+        )
         findings = scan_exposed_files(valid, BASE, ["/package.json"], None)
         self.assertTrue(any(f.severity == "Low" for f in findings))
 

@@ -1,0 +1,15 @@
+# Optional manual hypotheses. These are never observed or confirmed findings.
+# Load explicitly with: webtester scan --assumptions-file examples/assumptions.example.yaml
+schema_version: "1.0"
+assumptions:
+  - id: "manual-admin-access-review"
+    title: "Review administrative access boundaries"
+    description: "The application owner expects this route to require an administrator role."
+    endpoint: "/admin"
+    method: "GET"
+    expected_access: "admin_only"
+    test_plan:
+      - "Request the route as an anonymous user and record the classified response."
+      - "Compare normal-user and administrator responses without using another person's data."
+    severity: "High"
+    cwe_id: "CWE-862"

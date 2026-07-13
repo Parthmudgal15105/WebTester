@@ -49,22 +49,24 @@ def scan_mass_assignment(client, base_url, endpoints, payload=None, baseline_404
         accepted = sorted(field for field in PROTECTED_FIELDS if _field_value_present(data, field, payload.get(field)))
         if not accepted:
             continue
-        findings.append(Finding(
-            title=f"Protected fields appear writable: {endpoint}",
-            severity="High",
-            category="Authorization / Mass Assignment",
-            description="The API response reflected protected fields from a mass-assignment probe.",
-            evidence=f"Accepted/reflected protected fields: {accepted}\nStatus: {res.status_code}",
-            recommendation="Use server-side allowlists for writable fields and ignore role, plan, payment, and credit fields from client input.",
-            url=url,
-            confidence="Medium",
-            status="suspected",
-            response_type=classification["type"],
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-915",
-            owasp_category="API3:2023 Broken Object Property Level Authorization",
-        ))
+        findings.append(
+            Finding(
+                title=f"Protected fields appear writable: {endpoint}",
+                severity="High",
+                category="Authorization / Mass Assignment",
+                description="The API response reflected protected fields from a mass-assignment probe.",
+                evidence=f"Accepted/reflected protected fields: {accepted}\nStatus: {res.status_code}",
+                recommendation="Use server-side allowlists for writable fields and ignore role, plan, payment, and credit fields from client input.",
+                url=url,
+                confidence="Medium",
+                status="suspected",
+                response_type=classification["type"],
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-915",
+                owasp_category="API3:2023 Broken Object Property Level Authorization",
+            )
+        )
 
     return findings
 

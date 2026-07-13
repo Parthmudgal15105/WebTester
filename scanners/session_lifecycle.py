@@ -17,7 +17,9 @@ from core.utils import join_url
 SCANNER_METADATA = scanner_metadata("session_lifecycle")
 
 
-def scan_session_lifecycle(client, base_url, verify_endpoint="", token="", max_jwt_lifetime_seconds=86400, baseline_404=None):
+def scan_session_lifecycle(
+    client, base_url, verify_endpoint="", token="", max_jwt_lifetime_seconds=86400, baseline_404=None
+):
     findings = []
     token = token or _bearer_token(client)
     if token:
@@ -25,19 +27,21 @@ def scan_session_lifecycle(client, base_url, verify_endpoint="", token="", max_j
         if verify_endpoint:
             findings.extend(_network_token_rejection_checks(client, base_url, verify_endpoint, token, baseline_404))
     else:
-        findings.append(Finding(
-            title="Session lifecycle checks need a bearer token for active token tests",
-            severity="Info",
-            category="Session Management",
-            description="No bearer token was available for JWT lifecycle checks.",
-            evidence="Configured auth headers did not include Authorization: Bearer ...",
-            recommendation="Provide a test bearer token to check expiry, modified-token rejection, and alg=none rejection.",
-            confidence="High",
-            status="informational",
-            response_type="not_run",
-            false_positive_risk="Low",
-            cwe_id="CWE-613",
-        ))
+        findings.append(
+            Finding(
+                title="Session lifecycle checks need a bearer token for active token tests",
+                severity="Info",
+                category="Session Management",
+                description="No bearer token was available for JWT lifecycle checks.",
+                evidence="Configured auth headers did not include Authorization: Bearer ...",
+                recommendation="Provide a test bearer token to check expiry, modified-token rejection, and alg=none rejection.",
+                confidence="High",
+                status="informational",
+                response_type="not_run",
+                false_positive_risk="Low",
+                cwe_id="CWE-613",
+            )
+        )
     findings.append(_lifecycle_workflow_template())
     return findings
 
@@ -48,65 +52,73 @@ def _local_jwt_lifecycle(token, max_lifetime):
         header = jwt.get_unverified_header(token)
         payload = jwt.decode(token, options={"verify_signature": False})
     except Exception as exc:
-        return [Finding(
-            title="Bearer token is not a decodable JWT",
-            severity="Info",
-            category="Session Management",
-            description="JWT lifecycle checks were skipped because the bearer token is opaque or malformed.",
-            evidence=str(exc)[:200],
-            recommendation="Use server-side session lifecycle tests for opaque tokens.",
-            confidence="High",
-            status="informational",
-            response_type="not_run",
-            false_positive_risk="Low",
-            cwe_id="CWE-613",
-        )]
+        return [
+            Finding(
+                title="Bearer token is not a decodable JWT",
+                severity="Info",
+                category="Session Management",
+                description="JWT lifecycle checks were skipped because the bearer token is opaque or malformed.",
+                evidence=str(exc)[:200],
+                recommendation="Use server-side session lifecycle tests for opaque tokens.",
+                confidence="High",
+                status="informational",
+                response_type="not_run",
+                false_positive_risk="Low",
+                cwe_id="CWE-613",
+            )
+        ]
 
     exp = payload.get("exp")
     iat = payload.get("iat")
     now = int(time.time())
     if not exp:
-        findings.append(Finding(
-            title="JWT missing expiry claim",
-            severity="High",
-            category="Session Management",
-            description="The JWT does not include an exp claim.",
-            evidence=f"JWT header alg: {header.get('alg')}; payload keys: {sorted(payload.keys())}",
-            recommendation="Issue short-lived access tokens with exp and enforce expiry server-side.",
-            confidence="High",
-            status="confirmed",
-            response_type="jwt",
-            false_positive_risk="Low",
-            cwe_id="CWE-613",
-        ))
+        findings.append(
+            Finding(
+                title="JWT missing expiry claim",
+                severity="High",
+                category="Session Management",
+                description="The JWT does not include an exp claim.",
+                evidence=f"JWT header alg: {header.get('alg')}; payload keys: {sorted(payload.keys())}",
+                recommendation="Issue short-lived access tokens with exp and enforce expiry server-side.",
+                confidence="High",
+                status="confirmed",
+                response_type="jwt",
+                false_positive_risk="Low",
+                cwe_id="CWE-613",
+            )
+        )
     elif iat and int(exp) - int(iat) > max_lifetime:
-        findings.append(Finding(
-            title="JWT lifetime appears too long",
-            severity="Medium",
-            category="Session Management",
-            description="The JWT exp-iat lifetime exceeds the configured maximum.",
-            evidence=f"Lifetime seconds: {int(exp) - int(iat)}; configured max: {max_lifetime}",
-            recommendation="Use short-lived access tokens and rotate refresh tokens.",
-            confidence="High",
-            status="confirmed",
-            response_type="jwt",
-            false_positive_risk="Low",
-            cwe_id="CWE-613",
-        ))
+        findings.append(
+            Finding(
+                title="JWT lifetime appears too long",
+                severity="Medium",
+                category="Session Management",
+                description="The JWT exp-iat lifetime exceeds the configured maximum.",
+                evidence=f"Lifetime seconds: {int(exp) - int(iat)}; configured max: {max_lifetime}",
+                recommendation="Use short-lived access tokens and rotate refresh tokens.",
+                confidence="High",
+                status="confirmed",
+                response_type="jwt",
+                false_positive_risk="Low",
+                cwe_id="CWE-613",
+            )
+        )
     elif exp and int(exp) < now:
-        findings.append(Finding(
-            title="Configured JWT is expired",
-            severity="Info",
-            category="Session Management",
-            description="The provided token is already expired, so authenticated scan results may be unreliable.",
-            evidence=f"exp: {exp}; now: {now}",
-            recommendation="Refresh credentials before running authenticated scans.",
-            confidence="High",
-            status="informational",
-            response_type="jwt",
-            false_positive_risk="Low",
-            cwe_id="CWE-613",
-        ))
+        findings.append(
+            Finding(
+                title="Configured JWT is expired",
+                severity="Info",
+                category="Session Management",
+                description="The provided token is already expired, so authenticated scan results may be unreliable.",
+                evidence=f"exp: {exp}; now: {now}",
+                recommendation="Refresh credentials before running authenticated scans.",
+                confidence="High",
+                status="informational",
+                response_type="jwt",
+                false_positive_risk="Low",
+                cwe_id="CWE-613",
+            )
+        )
     return findings
 
 
@@ -120,26 +132,30 @@ def _network_token_rejection_checks(client, base_url, verify_endpoint, token, ba
         if not test_token:
             continue
         url = join_url(base_url, verify_endpoint)
-        res = client.request("GET", url, headers={"Accept": "application/json", "Authorization": f"Bearer {test_token}"}, use_auth=False)
+        res = client.request(
+            "GET", url, headers={"Accept": "application/json", "Authorization": f"Bearer {test_token}"}, use_auth=False
+        )
         if not res:
             continue
         classification = classify_response(res, baseline_404)
         if res.status_code == 200 and classification["type"] == ResponseType.JSON_API:
-            findings.append(Finding(
-                title=f"Session endpoint accepted {name}",
-                severity="Critical" if name == "alg=none token" else "High",
-                category="Session Management",
-                description=f"The auth verification endpoint returned JSON API data for a {name}.",
-                evidence=f"Status: {res.status_code}\nResponse Type: {classification['type']}",
-                recommendation="Validate token signature, algorithm, expiry, issuer, and audience on every request.",
-                url=url,
-                confidence="High",
-                status="confirmed",
-                response_type=classification["type"],
-                false_positive_risk="Low",
-                cwe_id="CWE-287",
-                owasp_category="API2:2023 Broken Authentication",
-            ))
+            findings.append(
+                Finding(
+                    title=f"Session endpoint accepted {name}",
+                    severity="Critical" if name == "alg=none token" else "High",
+                    category="Session Management",
+                    description=f"The auth verification endpoint returned JSON API data for a {name}.",
+                    evidence=f"Status: {res.status_code}\nResponse Type: {classification['type']}",
+                    recommendation="Validate token signature, algorithm, expiry, issuer, and audience on every request.",
+                    url=url,
+                    confidence="High",
+                    status="confirmed",
+                    response_type=classification["type"],
+                    false_positive_risk="Low",
+                    cwe_id="CWE-287",
+                    owasp_category="API2:2023 Broken Authentication",
+                )
+            )
     return findings
 
 

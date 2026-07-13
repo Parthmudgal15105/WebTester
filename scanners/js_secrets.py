@@ -98,44 +98,48 @@ def _check_js_text(js_text, source, findings):
 
         if matches and name not in seen_patterns:
             seen_patterns.add(name)
-            findings.append(Finding(
-                title=f"{name} found in JavaScript",
-                severity="High",
-                confidence="High",
-                status="confirmed",
-                category="Frontend Secrets",
-                description=(
-                    f"A hardcoded {name} was found in publicly accessible JavaScript. "
-                    "Anyone who visits the site can read this value from the browser."
-                ),
-                evidence=(
-                    f"Pattern '{name}' matched in: {source}\n"
-                    f"Match count: {len(matches)}\n"
-                    "(Secret values are not stored in this report)"
-                ),
-                recommendation=(
-                    "Move secrets to server-side environment variables. "
-                    "Frontend JavaScript is publicly readable — never embed live credentials."
-                ),
-                url=source if source.startswith("http") else None,
-                cwe_id="CWE-798",
-                owasp_category="A07:2021 Identification and Authentication Failures",
-                false_positive_risk="Low",
-                manual_verification_required=False,
-            ))
+            findings.append(
+                Finding(
+                    title=f"{name} found in JavaScript",
+                    severity="High",
+                    confidence="High",
+                    status="confirmed",
+                    category="Frontend Secrets",
+                    description=(
+                        f"A hardcoded {name} was found in publicly accessible JavaScript. "
+                        "Anyone who visits the site can read this value from the browser."
+                    ),
+                    evidence=(
+                        f"Pattern '{name}' matched in: {source}\n"
+                        f"Match count: {len(matches)}\n"
+                        "(Secret values are not stored in this report)"
+                    ),
+                    recommendation=(
+                        "Move secrets to server-side environment variables. "
+                        "Frontend JavaScript is publicly readable — never embed live credentials."
+                    ),
+                    url=source if source.startswith("http") else None,
+                    cwe_id="CWE-798",
+                    owasp_category="A07:2021 Identification and Authentication Failures",
+                    false_positive_risk="Low",
+                    manual_verification_required=False,
+                )
+            )
 
     for func, cwe in DANGEROUS_SINKS:
         if func in js_text:
-            findings.append(Finding(
-                title=f"Dangerous JS function: {func.rstrip('(')}",
-                severity="Low",
-                confidence="Medium",
-                status="suspected",
-                category="Frontend Security",
-                description=f"Use of '{func}' can enable DOM-based XSS or code injection.",
-                evidence=f"Found '{func}' in: {source}",
-                recommendation=f"Avoid '{func}'. Use safe DOM APIs and sanitize all user input.",
-                url=source if source.startswith("http") else None,
-                cwe_id=cwe,
-                false_positive_risk="Medium",
-            ))
+            findings.append(
+                Finding(
+                    title=f"Dangerous JS function: {func.rstrip('(')}",
+                    severity="Low",
+                    confidence="Medium",
+                    status="suspected",
+                    category="Frontend Security",
+                    description=f"Use of '{func}' can enable DOM-based XSS or code injection.",
+                    evidence=f"Found '{func}' in: {source}",
+                    recommendation=f"Avoid '{func}'. Use safe DOM APIs and sanitize all user input.",
+                    url=source if source.startswith("http") else None,
+                    cwe_id=cwe,
+                    false_positive_risk="Medium",
+                )
+            )

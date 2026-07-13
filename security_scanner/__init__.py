@@ -6,5 +6,6 @@ evidence with attack taxonomy and Metasploit metadata, but never executes
 Metasploit modules or exploit payloads.
 """
 
-__version__ = "0.1.0"
+from core.version import __version__
 
+__all__ = ["__version__"]

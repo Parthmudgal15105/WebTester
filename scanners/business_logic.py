@@ -33,16 +33,18 @@ def scan_business_logic_templates(enabled_templates=None):
         selected = TEMPLATES
 
     evidence = "\n".join(f"- {name}: {steps}" for name, steps in selected.items())
-    return [Finding(
-        title="Business logic test templates",
-        severity="Info",
-        category="Business Logic",
-        description="Guided workflows for high-value business logic testing that requires domain context.",
-        evidence=evidence,
-        recommendation="Execute these workflows manually with disposable test accounts and record request/response evidence.",
-        confidence="High",
-        status="informational",
-        response_type="test_plan",
-        false_positive_risk="Low",
-        owasp_category="WSTG-BUSL Business Logic Testing",
-    )]
+    return [
+        Finding(
+            title="Business logic test templates",
+            severity="Info",
+            category="Business Logic",
+            description="Guided workflows for high-value business logic testing that requires domain context.",
+            evidence=evidence,
+            recommendation="Execute these workflows manually with disposable test accounts and record request/response evidence.",
+            confidence="High",
+            status="informational",
+            response_type="test_plan",
+            false_positive_risk="Low",
+            owasp_category="WSTG-BUSL Business Logic Testing",
+        )
+    ]

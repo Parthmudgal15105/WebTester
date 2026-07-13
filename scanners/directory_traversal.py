@@ -46,24 +46,26 @@ def scan_directory_traversal(client, base_url, endpoints, baseline_404=None):
                     continue
 
                 if _same_robots_content(getattr(res, "text", "") or "", robots_text):
-                    findings.append(Finding(
-                        title=f"Path traversal indicator on {endpoint}",
-                        severity="Medium",
-                        category="Path Traversal",
-                        description="A file-like parameter returned the public robots.txt canary through a traversal-style path.",
-                        evidence=f"Parameter: {param}\nCanary: robots.txt\nStatus: {res.status_code}",
-                        recommendation="Normalize paths, enforce an allowlist, and verify the final resolved path stays inside the intended directory.",
-                        url=test_url,
-                        confidence="High",
-                        status="confirmed",
-                        response_type=classification["type"],
-                        manual_verification_required=False,
-                        false_positive_risk="Low",
-                        cwe_id="CWE-22",
-                        owasp_category="A01:2021 Broken Access Control",
-                        scanner="directory_traversal",
-                        safe_check=True,
-                    ))
+                    findings.append(
+                        Finding(
+                            title=f"Path traversal indicator on {endpoint}",
+                            severity="Medium",
+                            category="Path Traversal",
+                            description="A file-like parameter returned the public robots.txt canary through a traversal-style path.",
+                            evidence=f"Parameter: {param}\nCanary: robots.txt\nStatus: {res.status_code}",
+                            recommendation="Normalize paths, enforce an allowlist, and verify the final resolved path stays inside the intended directory.",
+                            url=test_url,
+                            confidence="High",
+                            status="confirmed",
+                            response_type=classification["type"],
+                            manual_verification_required=False,
+                            false_positive_risk="Low",
+                            cwe_id="CWE-22",
+                            owasp_category="A01:2021 Broken Access Control",
+                            scanner="directory_traversal",
+                            safe_check=True,
+                        )
+                    )
                     return findings
 
     return findings

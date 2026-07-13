@@ -13,15 +13,31 @@ from core.utils import join_url
 SCANNER_METADATA = scanner_metadata("injection")
 
 SQL_ERROR_SIGNATURES = [
-    "sql syntax", "mysql", "postgres", "sqlite", "oracle", "mssql",
-    "you have an error in your sql", "unclosed quotation",
-    "unterminated string", "pg_query", "odbc", "jdbc",
-    "sqlstate", "sql error", "syntax error at or near",
+    "sql syntax",
+    "mysql",
+    "postgres",
+    "sqlite",
+    "oracle",
+    "mssql",
+    "you have an error in your sql",
+    "unclosed quotation",
+    "unterminated string",
+    "pg_query",
+    "odbc",
+    "jdbc",
+    "sqlstate",
+    "sql error",
+    "syntax error at or near",
 ]
 
 NOSQL_ERROR_SIGNATURES = [
-    "mongoerror", "mongo", "casterror", "bson", "objectid",
-    "validationerror", "documentnotfounderror",
+    "mongoerror",
+    "mongo",
+    "casterror",
+    "bson",
+    "objectid",
+    "validationerror",
+    "documentnotfounderror",
 ]
 
 
@@ -29,12 +45,12 @@ def scan_injection_indicators(client, base_url, endpoints, baseline_404=None):
     findings = []
 
     probes = [
-        "'",            # Basic SQL quote
-        "\"",           # Double quote
-        "1' OR '1'='1", # Classic SQL tautology
+        "'",  # Basic SQL quote
+        '"',  # Double quote
+        "1' OR '1'='1",  # Classic SQL tautology
         "1; SELECT 1",  # Statement terminator
-        "{\"$gt\":\"\"}",  # NoSQL operator
-        "{\"$ne\":null}",  # NoSQL not-equal
+        '{"$gt":""}',  # NoSQL operator
+        '{"$ne":null}',  # NoSQL not-equal
     ]
 
     for endpoint in endpoints:
@@ -54,31 +70,45 @@ def scan_injection_indicators(client, base_url, endpoints, baseline_404=None):
                     continue
                 body = res.text.lower()
                 if any(sig in body for sig in SQL_ERROR_SIGNATURES):
-                    findings.append(Finding(
-                        title=f"SQL injection indicator on {endpoint}",
-                        severity="High", category="Injection",
-                        description="Database error signature found after injecting SQL probe.",
-                        evidence=f"Probe: {probe}, Status: {res.status_code}",
-                        recommendation="Use parameterized queries. Never concatenate user input into SQL.",
-                        url=test_url, confidence="Medium", status="suspected",
-                        response_type=classification["type"], manual_verification_required=True,
-                        false_positive_risk="Medium", cwe_id="CWE-89",
-                        owasp_category="A03:2021 Injection",
-                    ))
+                    findings.append(
+                        Finding(
+                            title=f"SQL injection indicator on {endpoint}",
+                            severity="High",
+                            category="Injection",
+                            description="Database error signature found after injecting SQL probe.",
+                            evidence=f"Probe: {probe}, Status: {res.status_code}",
+                            recommendation="Use parameterized queries. Never concatenate user input into SQL.",
+                            url=test_url,
+                            confidence="Medium",
+                            status="suspected",
+                            response_type=classification["type"],
+                            manual_verification_required=True,
+                            false_positive_risk="Medium",
+                            cwe_id="CWE-89",
+                            owasp_category="A03:2021 Injection",
+                        )
+                    )
                     flagged = True
 
                 if any(sig in body for sig in NOSQL_ERROR_SIGNATURES):
-                    findings.append(Finding(
-                        title=f"NoSQL injection indicator on {endpoint}",
-                        severity="High", category="Injection",
-                        description="NoSQL error signature found after injecting probe.",
-                        evidence=f"Probe: {probe}, Status: {res.status_code}",
-                        recommendation="Validate and sanitize inputs. Use MongoDB query validation.",
-                        url=test_url, confidence="Medium", status="suspected",
-                        response_type=classification["type"], manual_verification_required=True,
-                        false_positive_risk="Medium", cwe_id="CWE-943",
-                        owasp_category="A03:2021 Injection",
-                    ))
+                    findings.append(
+                        Finding(
+                            title=f"NoSQL injection indicator on {endpoint}",
+                            severity="High",
+                            category="Injection",
+                            description="NoSQL error signature found after injecting probe.",
+                            evidence=f"Probe: {probe}, Status: {res.status_code}",
+                            recommendation="Validate and sanitize inputs. Use MongoDB query validation.",
+                            url=test_url,
+                            confidence="Medium",
+                            status="suspected",
+                            response_type=classification["type"],
+                            manual_verification_required=True,
+                            false_positive_risk="Medium",
+                            cwe_id="CWE-943",
+                            owasp_category="A03:2021 Injection",
+                        )
+                    )
                     flagged = True
 
             # POST body injection
@@ -89,17 +119,24 @@ def scan_injection_indicators(client, base_url, endpoints, baseline_404=None):
                     continue
                 body2 = res2.text.lower()
                 if any(sig in body2 for sig in SQL_ERROR_SIGNATURES + NOSQL_ERROR_SIGNATURES):
-                    findings.append(Finding(
-                        title=f"Injection indicator via POST on {endpoint}",
-                        severity="High", category="Injection",
-                        description="Database error after POST injection probe.",
-                        evidence=f"Probe: {probe}, Status: {res2.status_code}",
-                        recommendation="Use parameterized queries and input validation.",
-                        url=url, confidence="Medium", status="suspected",
-                        response_type=classification["type"], manual_verification_required=True,
-                        false_positive_risk="Medium", cwe_id="CWE-89",
-                        owasp_category="A03:2021 Injection",
-                    ))
+                    findings.append(
+                        Finding(
+                            title=f"Injection indicator via POST on {endpoint}",
+                            severity="High",
+                            category="Injection",
+                            description="Database error after POST injection probe.",
+                            evidence=f"Probe: {probe}, Status: {res2.status_code}",
+                            recommendation="Use parameterized queries and input validation.",
+                            url=url,
+                            confidence="Medium",
+                            status="suspected",
+                            response_type=classification["type"],
+                            manual_verification_required=True,
+                            false_positive_risk="Medium",
+                            cwe_id="CWE-89",
+                            owasp_category="A03:2021 Injection",
+                        )
+                    )
                     flagged = True
 
     return findings

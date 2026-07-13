@@ -85,7 +85,17 @@ def test_retest_tracking_marks_still_present():
         recommendation="Fix.",
         url="https://example.com",
     )
-    previous = {"findings": [{"title": "Same issue", "url": "https://example.com", "cwe_id": "", "scanner": "", "first_seen": "2026-01-01T00:00:00"}]}
+    previous = {
+        "findings": [
+            {
+                "title": "Same issue",
+                "url": "https://example.com",
+                "cwe_id": "",
+                "scanner": "",
+                "first_seen": "2026-01-01T00:00:00",
+            }
+        ]
+    }
 
     apply_retest_tracking([finding], previous)
 
@@ -94,7 +104,9 @@ def test_retest_tracking_marks_still_present():
 
 
 def test_csp_evaluator_flags_unsafe_policy():
-    client = FakeClient(FakeResponse(200, "<html></html>", {"Content-Security-Policy": "default-src *; script-src 'unsafe-inline'"}))
+    client = FakeClient(
+        FakeResponse(200, "<html></html>", {"Content-Security-Policy": "default-src *; script-src 'unsafe-inline'"})
+    )
 
     findings = scan_csp(client, "https://example.com")
 
@@ -102,7 +114,9 @@ def test_csp_evaluator_flags_unsafe_policy():
 
 
 def test_ssrf_scanner_generates_manual_candidate():
-    findings = scan_ssrf(FakeClient(FakeResponse()), "https://example.com", ["/api/import?url=https://example.org/feed"])
+    findings = scan_ssrf(
+        FakeClient(FakeResponse()), "https://example.com", ["/api/import?url=https://example.org/feed"]
+    )
 
     assert len(findings) == 1
     assert findings[0].manual_verification_required is True
@@ -110,7 +124,9 @@ def test_ssrf_scanner_generates_manual_candidate():
 
 
 def test_ai_security_detects_frontend_markers():
-    client = FakeClient(FakeResponse(200, "<script>window.chatbot=true; const prompt='x'</script>", {"Content-Type": "text/html"}))
+    client = FakeClient(
+        FakeResponse(200, "<script>window.chatbot=true; const prompt='x'</script>", {"Content-Type": "text/html"})
+    )
 
     findings = scan_ai_security(client, "https://example.com")
 

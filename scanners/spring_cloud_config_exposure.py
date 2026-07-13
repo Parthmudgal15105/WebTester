@@ -50,44 +50,48 @@ def scan_spring_cloud_config_exposure(client, base_url, baseline_404=None, homep
 
         if config_match and "Spring Cloud Config endpoint exposed" not in seen_titles:
             seen_titles.add("Spring Cloud Config endpoint exposed")
-            findings.append(Finding(
-                title="Spring Cloud Config endpoint exposed",
-                severity="Medium",
-                confidence="High",
-                category="Configuration Exposure",
-                description="A Spring Cloud Config-style JSON response was observed on a public endpoint.",
-                evidence=_evidence(path, res, classification, config_match),
-                recommendation="Require authentication, restrict network access, patch Spring Cloud Config, avoid storing plain secrets, and use a secret manager.",
-                url=url,
-                status="confirmed",
-                response_type=classification["type"],
-                false_positive_risk="Low",
-                cwe_id="CWE-200",
-                owasp_category="A05:2021 Security Misconfiguration",
-                scanner="spring_cloud_config_exposure",
-                safe_check=True,
-            ))
+            findings.append(
+                Finding(
+                    title="Spring Cloud Config endpoint exposed",
+                    severity="Medium",
+                    confidence="High",
+                    category="Configuration Exposure",
+                    description="A Spring Cloud Config-style JSON response was observed on a public endpoint.",
+                    evidence=_evidence(path, res, classification, config_match),
+                    recommendation="Require authentication, restrict network access, patch Spring Cloud Config, avoid storing plain secrets, and use a secret manager.",
+                    url=url,
+                    status="confirmed",
+                    response_type=classification["type"],
+                    false_positive_risk="Low",
+                    cwe_id="CWE-200",
+                    owasp_category="A05:2021 Security Misconfiguration",
+                    scanner="spring_cloud_config_exposure",
+                    safe_check=True,
+                )
+            )
 
         if actuator_match and "Spring Boot Actuator endpoint exposed" not in seen_titles:
             seen_titles.add("Spring Boot Actuator endpoint exposed")
             sensitive_endpoint = path.endswith("/env")
-            findings.append(Finding(
-                title="Spring Boot Actuator endpoint exposed",
-                severity="Medium" if sensitive_endpoint else "Low",
-                confidence="High",
-                category="Configuration Exposure",
-                description="A Spring Boot Actuator endpoint returned actuator-specific JSON.",
-                evidence=_evidence(path, res, classification, actuator_match),
-                recommendation="Require authentication, restrict network access, disable unnecessary actuator endpoints, and avoid exposing environment details.",
-                url=url,
-                status="confirmed",
-                response_type=classification["type"],
-                false_positive_risk="Low",
-                cwe_id="CWE-200",
-                owasp_category="A05:2021 Security Misconfiguration",
-                scanner="spring_cloud_config_exposure",
-                safe_check=True,
-            ))
+            findings.append(
+                Finding(
+                    title="Spring Boot Actuator endpoint exposed",
+                    severity="Medium" if sensitive_endpoint else "Low",
+                    confidence="High",
+                    category="Configuration Exposure",
+                    description="A Spring Boot Actuator endpoint returned actuator-specific JSON.",
+                    evidence=_evidence(path, res, classification, actuator_match),
+                    recommendation="Require authentication, restrict network access, disable unnecessary actuator endpoints, and avoid exposing environment details.",
+                    url=url,
+                    status="confirmed",
+                    response_type=classification["type"],
+                    false_positive_risk="Low",
+                    cwe_id="CWE-200",
+                    owasp_category="A05:2021 Security Misconfiguration",
+                    scanner="spring_cloud_config_exposure",
+                    safe_check=True,
+                )
+            )
 
     return findings
 
@@ -108,7 +112,11 @@ def _is_config_response(data, text):
         if {"name", "profiles", "label", "propertySources"} & keys and "propertySources" in keys:
             return ["propertySources", *sorted(keys & {"name", "profiles", "label", "sources"})]
     text_lower = (text or "").lower()
-    markers = [marker for marker in ("spring cloud config", "propertysources", "profiles", "label", "sources") if marker in text_lower]
+    markers = [
+        marker
+        for marker in ("spring cloud config", "propertysources", "profiles", "label", "sources")
+        if marker in text_lower
+    ]
     return markers if len(markers) >= 2 else []
 
 

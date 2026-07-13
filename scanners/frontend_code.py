@@ -20,20 +20,50 @@ SCANNER_METADATA = scanner_metadata("frontend_code")
 
 
 DEFAULT_EXTENSIONS = {
-    ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte",
-    ".astro", ".html", ".htm", ".css", ".json", ".env", ".yml", ".yaml",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".mjs",
+    ".cjs",
+    ".vue",
+    ".svelte",
+    ".astro",
+    ".html",
+    ".htm",
+    ".css",
+    ".json",
+    ".env",
+    ".yml",
+    ".yaml",
     ".txt",
 }
 
 DEFAULT_SKIP_DIRS = {
-    "node_modules", ".git", ".next", ".nuxt", "vendor", "__pycache__",
-    ".venv", "venv", "coverage", ".pytest_cache", ".mypy_cache",
-    ".ruff_cache", "reports",
+    "node_modules",
+    ".git",
+    ".next",
+    ".nuxt",
+    "vendor",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "coverage",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    "reports",
 }
 
 TOKEN_NAMES = (
-    "token", "adminToken", "authToken", "accessToken", "refreshToken",
-    "jwt", "idToken", "sessionToken",
+    "token",
+    "adminToken",
+    "authToken",
+    "accessToken",
+    "refreshToken",
+    "jwt",
+    "idToken",
+    "sessionToken",
 )
 
 
@@ -374,31 +404,33 @@ def _scan_file(root, file_path, text, include_low_confidence):
                 status = "confirmed"
                 false_positive_risk = "Low"
 
-            findings.append(Finding(
-                title=title,
-                severity=severity,
-                category=pattern.category,
-                description=f"Static code pattern detected in {relative}.",
-                evidence=f"{relative}:{line}\nMatch: {evidence}\nContext: {context}",
-                recommendation=pattern.recommendation,
-                confidence=confidence,
-                status=status,
-                response_type="local_code",
-                manual_verification_required=status != "confirmed",
-                false_positive_risk=false_positive_risk,
-                cwe_id=pattern.cwe_id,
-                owasp_category=pattern.owasp_category,
-                verification_steps=[
-                    f"Review {relative}:{line} and confirm whether the matched value is production-reachable.",
-                    "If this is a real secret, rotate it before removing it from code history.",
-                ],
-                metadata={
-                    "file": str(file_path),
-                    "relative_file": str(relative),
-                    "line": line,
-                    "scanner": "frontend_code",
-                },
-            ))
+            findings.append(
+                Finding(
+                    title=title,
+                    severity=severity,
+                    category=pattern.category,
+                    description=f"Static code pattern detected in {relative}.",
+                    evidence=f"{relative}:{line}\nMatch: {evidence}\nContext: {context}",
+                    recommendation=pattern.recommendation,
+                    confidence=confidence,
+                    status=status,
+                    response_type="local_code",
+                    manual_verification_required=status != "confirmed",
+                    false_positive_risk=false_positive_risk,
+                    cwe_id=pattern.cwe_id,
+                    owasp_category=pattern.owasp_category,
+                    verification_steps=[
+                        f"Review {relative}:{line} and confirm whether the matched value is production-reachable.",
+                        "If this is a real secret, rotate it before removing it from code history.",
+                    ],
+                    metadata={
+                        "file": str(file_path),
+                        "relative_file": str(relative),
+                        "line": line,
+                        "scanner": "frontend_code",
+                    },
+                )
+            )
 
     findings.extend(_scan_contextual_code_smells(root, file_path, text))
     return findings
@@ -410,39 +442,47 @@ def _scan_contextual_code_smells(root, file_path, text):
     lowered = text.lower()
 
     if "localstorage" in lowered and any(sink in lowered for sink in ("innerhtml", "dangerouslysetinnerhtml", "eval(")):
-        findings.append(_compound_finding(
-            relative,
-            "XSS impact amplification: browser token storage plus dangerous DOM sink",
-            "High",
-            "Session Security",
-            "The same file references browser-accessible token storage and dangerous DOM/code execution sinks.",
-            "Move tokens out of browser-accessible storage and remove or sanitize dangerous DOM sinks.",
-            "CWE-922",
-        ))
+        findings.append(
+            _compound_finding(
+                relative,
+                "XSS impact amplification: browser token storage plus dangerous DOM sink",
+                "High",
+                "Session Security",
+                "The same file references browser-accessible token storage and dangerous DOM/code execution sinks.",
+                "Move tokens out of browser-accessible storage and remove or sanitize dangerous DOM sinks.",
+                "CWE-922",
+            )
+        )
 
     if any(route in lowered for route in ("/payment/verify", "/pricing/apply-discount", "/subscription")) and any(
         marker in lowered for marker in ("price", "discount", "plan", "amount")
     ):
-        findings.append(_compound_finding(
-            relative,
-            "Payment or subscription logic visible in frontend",
-            "Medium",
-            "Payment",
-            "Frontend code references payment/subscription endpoints together with price, plan, or discount terms.",
-            "Verify all pricing, discount, entitlement, and payment verification decisions are enforced server-side.",
-            None,
-        ))
+        findings.append(
+            _compound_finding(
+                relative,
+                "Payment or subscription logic visible in frontend",
+                "Medium",
+                "Payment",
+                "Frontend code references payment/subscription endpoints together with price, plan, or discount terms.",
+                "Verify all pricing, discount, entitlement, and payment verification decisions are enforced server-side.",
+                None,
+            )
+        )
 
-    if "admin" in lowered and any(marker in lowered for marker in ("localstorage", "sessionstorage", "role", "isadmin")):
-        findings.append(_compound_finding(
-            relative,
-            "Admin gating logic appears in frontend",
-            "Medium",
-            "Access Control",
-            "Frontend code references admin state or role checks. This is not a vulnerability by itself, but server-side authorization must be verified.",
-            "Confirm every admin API route validates server-side authorization independently of frontend state.",
-            "CWE-862",
-        ))
+    if "admin" in lowered and any(
+        marker in lowered for marker in ("localstorage", "sessionstorage", "role", "isadmin")
+    ):
+        findings.append(
+            _compound_finding(
+                relative,
+                "Admin gating logic appears in frontend",
+                "Medium",
+                "Access Control",
+                "Frontend code references admin state or role checks. This is not a vulnerability by itself, but server-side authorization must be verified.",
+                "Confirm every admin API route validates server-side authorization independently of frontend state.",
+                "CWE-862",
+            )
+        )
 
     return findings
 
@@ -456,26 +496,30 @@ def _scan_package_manifests(root, skip_dirs):
 
         lower = text.lower()
         if '"react-scripts"' in lower and '"start"' in lower:
-            findings.append(_manifest_finding(
-                root,
-                manifest,
-                "Create React App tooling detected",
-                "Info",
-                "Frontend Build",
-                "CRA projects often expose source maps in production if build settings are not reviewed.",
-                "Confirm production source maps are disabled or intentionally public.",
-            ))
+            findings.append(
+                _manifest_finding(
+                    root,
+                    manifest,
+                    "Create React App tooling detected",
+                    "Info",
+                    "Frontend Build",
+                    "CRA projects often expose source maps in production if build settings are not reviewed.",
+                    "Confirm production source maps are disabled or intentionally public.",
+                )
+            )
 
         if '"helmet"' not in lower and any(dep in lower for dep in ('"express"', '"fastify"', '"koa"')):
-            findings.append(_manifest_finding(
-                root,
-                manifest,
-                "Backend package lacks obvious security header middleware",
-                "Low",
-                "Security Headers",
-                "Node backend dependencies were detected without an obvious Helmet dependency.",
-                "Use Helmet or equivalent middleware to set baseline security headers.",
-            ))
+            findings.append(
+                _manifest_finding(
+                    root,
+                    manifest,
+                    "Backend package lacks obvious security header middleware",
+                    "Low",
+                    "Security Headers",
+                    "Node backend dependencies were detected without an obvious Helmet dependency.",
+                    "Use Helmet or equivalent middleware to set baseline security headers.",
+                )
+            )
 
     return findings
 

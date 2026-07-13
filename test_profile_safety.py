@@ -4,7 +4,7 @@ from core.baseline import is_same_as_homepage, looks_like_soft_404, looks_like_s
 from core.finding import Finding
 from core.reporter import save_json_report
 from core.scanner_registry import resolve_active_scanners
-from main import run_scanner
+from main import SCAN_ENGINE, run_scanner
 from scanners.exposed_files import file_content_match, scan_exposed_files
 
 
@@ -99,22 +99,22 @@ def test_env_requires_sensitive_keyword():
 
 
 def test_git_config_verification_requires_git_markers():
-    valid = "[core]\n\trepositoryformatversion = 0\n[remote \"origin\"]\n\turl = https://github.com/example/repo.git"
+    valid = '[core]\n\trepositoryformatversion = 0\n[remote "origin"]\n\turl = https://github.com/example/repo.git'
     invalid = "<html><body>Not a git config</body></html>"
 
     assert file_content_match("/.git/config", valid)[0] is True
     assert file_content_match("/.git/config", invalid)[0] is False
 
 
-def test_scanner_failure_isolation_returns_warning_finding():
+def test_scanner_failure_isolation_records_operational_error_not_finding():
     def broken():
         raise RuntimeError("boom")
 
     findings = run_scanner("broken", "Broken Scanner", broken)
 
-    assert len(findings) == 1
-    assert findings[0].title == "Scanner failed: Broken Scanner"
-    assert findings[0].status == "informational"
+    assert findings == []
+    assert SCAN_ENGINE.scan_errors[-1].scanner_id == "broken"
+    assert SCAN_ENGINE.scan_errors[-1].error_type == "RuntimeError"
 
 
 def test_json_report_redacts_sensitive_evidence(tmp_path):

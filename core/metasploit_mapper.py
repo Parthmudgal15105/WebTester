@@ -17,7 +17,7 @@ INDEX_PATH = Path(__file__).resolve().parents[1] / "security_knowledge" / "metas
 
 CONFIDENCE_RANK = {"Low": 1, "Medium": 2, "High": 3}
 
-FALLBACK_MODULES = {
+FALLBACK_MODULES: Dict[str, Dict[str, Any]] = {
     "modules/auxiliary/scanner/http/dir_scanner.rb": {
         "module_path": "modules/auxiliary/scanner/http/dir_scanner.rb",
         "name": "HTTP Directory Scanner",
@@ -73,58 +73,73 @@ def map_finding_to_metasploit(finding: Any) -> Tuple[List[Dict[str, Any]], Dict[
         _append_unique(matches, _frontend_secret_match(title))
 
     if _is_git_exposure(text, paths):
-        _append_unique(matches, _module_match(
-            "modules/auxiliary/scanner/http/git_scanner.rb",
-            probability=85,
-            confidence="High",
-            safe_to_execute=True,
-            execution_policy="safe_http_check",
-            reason="Finding indicates exposed Git metadata/source disclosure over HTTP.",
-        ))
+        _append_unique(
+            matches,
+            _module_match(
+                "modules/auxiliary/scanner/http/git_scanner.rb",
+                probability=85,
+                confidence="High",
+                safe_to_execute=True,
+                execution_policy="safe_http_check",
+                reason="Finding indicates exposed Git metadata/source disclosure over HTTP.",
+            ),
+        )
 
     if _is_wordpress_finding(text):
         confidence = "High" if _has_version_or_plugin_evidence(text) else "Medium"
         probability = 65 if confidence == "High" else 55
-        _append_unique(matches, _module_match(
-            "modules/auxiliary/scanner/http/wordpress_scanner.rb",
-            probability=probability,
-            confidence=confidence,
-            safe_to_execute=True,
-            execution_policy="safe_http_check",
-            reason="Finding identifies WordPress technology or surface and maps to safe WordPress scanner metadata.",
-        ))
+        _append_unique(
+            matches,
+            _module_match(
+                "modules/auxiliary/scanner/http/wordpress_scanner.rb",
+                probability=probability,
+                confidence=confidence,
+                safe_to_execute=True,
+                execution_policy="safe_http_check",
+                reason="Finding identifies WordPress technology or surface and maps to safe WordPress scanner metadata.",
+            ),
+        )
         for exploit in _wordpress_exploit_matches(text):
             _append_unique(matches, exploit)
 
     if _is_api_docs_finding(text, paths):
-        _append_unique(matches, {
-            "module_path": "metadata/web/api_documentation_disclosure",
-            "name": "API Documentation / Schema Disclosure",
-            "category": "information_disclosure",
-            "probability": 60,
-            "confidence": "High",
-            "safe_to_execute": False,
-            "execution_policy": "metadata_only",
-            "reason": "Public Swagger/OpenAPI/GraphQL documentation reveals routes, schemas, and attack surface metadata.",
-        })
+        _append_unique(
+            matches,
+            {
+                "module_path": "metadata/web/api_documentation_disclosure",
+                "name": "API Documentation / Schema Disclosure",
+                "category": "information_disclosure",
+                "probability": 60,
+                "confidence": "High",
+                "safe_to_execute": False,
+                "execution_policy": "metadata_only",
+                "reason": "Public Swagger/OpenAPI/GraphQL documentation reveals routes, schemas, and attack surface metadata.",
+            },
+        )
 
     if _is_exposed_path_finding(category, title, text, paths):
-        _append_unique(matches, _module_match(
-            "modules/auxiliary/scanner/http/dir_scanner.rb",
-            probability=40,
-            confidence="Medium",
-            safe_to_execute=True,
-            execution_policy="safe_http_check",
-            reason="Finding relates to exposed paths/directories and can be mapped to safe HTTP directory scanning behavior.",
-        ))
-        _append_unique(matches, _module_match(
-            "modules/auxiliary/scanner/http/files_dir.rb",
-            probability=40,
-            confidence="Medium",
-            safe_to_execute=True,
-            execution_policy="safe_http_check",
-            reason="Finding relates to exposed files/directories and can be mapped to safe HTTP file discovery behavior.",
-        ))
+        _append_unique(
+            matches,
+            _module_match(
+                "modules/auxiliary/scanner/http/dir_scanner.rb",
+                probability=40,
+                confidence="Medium",
+                safe_to_execute=True,
+                execution_policy="safe_http_check",
+                reason="Finding relates to exposed paths/directories and can be mapped to safe HTTP directory scanning behavior.",
+            ),
+        )
+        _append_unique(
+            matches,
+            _module_match(
+                "modules/auxiliary/scanner/http/files_dir.rb",
+                probability=40,
+                confidence="Medium",
+                safe_to_execute=True,
+                execution_policy="safe_http_check",
+                reason="Finding relates to exposed files/directories and can be mapped to safe HTTP file discovery behavior.",
+            ),
+        )
 
     return matches, _mapping_overview(finding, matches)
 
@@ -133,17 +148,20 @@ def build_metasploit_risk_summary(findings: Iterable[Any]) -> Dict[str, Any]:
     modules = collect_metasploit_matches(findings)
     unique_paths = sorted({match.get("module_path", "") for match in modules if match.get("module_path")})
     safe_scanners = [
-        match for match in modules
+        match
+        for match in modules
         if match.get("safe_to_execute") is True and match.get("execution_policy") == "safe_http_check"
     ]
     risk_only = [
-        match for match in modules
+        match
+        for match in modules
         if str(match.get("category", "")).lower() == "exploit"
         or match.get("execution_policy") in {"risk_only", "prohibited"}
     ]
     high_probability = [match for match in modules if int(match.get("probability") or 0) >= 70]
     manual = [
-        match for match in modules
+        match
+        for match in modules
         if match.get("safe_to_execute") is not True
         or match.get("execution_policy") != "safe_http_check"
         or match.get("confidence") != "High"
@@ -171,7 +189,9 @@ def collect_metasploit_matches(findings: Iterable[Any]) -> List[Dict[str, Any]]:
 
 def _security_header_match(title: str) -> Dict[str, Any]:
     title_lower = title.lower()
-    reason = "Security header weakness increases exploitability but does not directly confirm a Metasploit exploit module."
+    reason = (
+        "Security header weakness increases exploitability but does not directly confirm a Metasploit exploit module."
+    )
     probability = 25
     if "content-security-policy" in title_lower or "csp" in title_lower:
         reason = "Missing CSP increases XSS impact but does not directly confirm a Metasploit exploit module."
@@ -235,16 +255,18 @@ def _wordpress_exploit_matches(text: str) -> List[Dict[str, Any]]:
             continue
         if "wordpress" not in haystack and "wp-" not in haystack:
             continue
-        matches.append({
-            "module_path": module.get("module_path", ""),
-            "name": module.get("name") or _name_from_path(module.get("module_path", "")),
-            "category": "exploit",
-            "probability": 60,
-            "confidence": "Medium",
-            "safe_to_execute": False,
-            "execution_policy": "risk_only",
-            "reason": "WordPress technology/version/plugin evidence matched exploit metadata. This is risk-only and must not be executed.",
-        })
+        matches.append(
+            {
+                "module_path": module.get("module_path", ""),
+                "name": module.get("name") or _name_from_path(module.get("module_path", "")),
+                "category": "exploit",
+                "probability": 60,
+                "confidence": "Medium",
+                "safe_to_execute": False,
+                "execution_policy": "risk_only",
+                "reason": "WordPress technology/version/plugin evidence matched exploit metadata. This is risk-only and must not be executed.",
+            }
+        )
     return matches[:3]
 
 
@@ -298,11 +320,17 @@ def _append_unique(matches: List[Dict[str, Any]], match: Dict[str, Any]) -> None
 
 
 def _is_security_header_finding(category: str, title: str, text: str) -> bool:
-    return category.lower() == "security headers" or title.lower().startswith("missing security header") or "content-security-policy" in text
+    return (
+        category.lower() == "security headers"
+        or title.lower().startswith("missing security header")
+        or "content-security-policy" in text
+    )
 
 
 def _is_frontend_secret_finding(category: str, title: str, text: str) -> bool:
-    return category.lower() == "frontend secrets" or "found in javascript" in title.lower() or "client-side secret" in text
+    return (
+        category.lower() == "frontend secrets" or "found in javascript" in title.lower() or "client-side secret" in text
+    )
 
 
 def _is_wordpress_finding(text: str) -> bool:
@@ -314,9 +342,23 @@ def _is_git_exposure(text: str, paths: List[str]) -> bool:
 
 
 def _is_api_docs_finding(text: str, paths: List[str]) -> bool:
-    if any(path in paths for path in ("/swagger", "/swagger-ui", "/swagger-ui.html", "/openapi.json", "/openapi.yaml", "/api/docs", "/graphql", "/graphiql")):
+    if any(
+        path in paths
+        for path in (
+            "/swagger",
+            "/swagger-ui",
+            "/swagger-ui.html",
+            "/openapi.json",
+            "/openapi.yaml",
+            "/api/docs",
+            "/graphql",
+            "/graphiql",
+        )
+    ):
         return True
-    return any(marker in text for marker in ("swagger", "openapi", "api documentation", "graphql introspection", "graphiql"))
+    return any(
+        marker in text for marker in ("swagger", "openapi", "api documentation", "graphql introspection", "graphiql")
+    )
 
 
 def _is_exposed_path_finding(category: str, title: str, text: str, paths: List[str]) -> bool:
@@ -324,15 +366,18 @@ def _is_exposed_path_finding(category: str, title: str, text: str, paths: List[s
         return False
     category_lower = category.lower()
     title_lower = title.lower()
-    has_exposure_context = any(marker in " ".join([category_lower, title_lower, text]) for marker in (
-        "exposure",
-        "exposed",
-        "reachable",
-        "admin interface",
-        "api documentation",
-        "debug/monitoring",
-        "reconnaissance file",
-    ))
+    has_exposure_context = any(
+        marker in " ".join([category_lower, title_lower, text])
+        for marker in (
+            "exposure",
+            "exposed",
+            "reachable",
+            "admin interface",
+            "api documentation",
+            "debug/monitoring",
+            "reconnaissance file",
+        )
+    )
     return has_exposure_context and any(path not in {"", "/"} for path in paths)
 
 
@@ -356,10 +401,12 @@ def _path_candidates(finding: Any) -> List[str]:
         if isinstance(value, list):
             paths.extend(str(item) for item in value)
 
-    text = " ".join([
-        str(getattr(finding, "title", "") or ""),
-        str(getattr(finding, "evidence", "") or ""),
-    ])
+    text = " ".join(
+        [
+            str(getattr(finding, "title", "") or ""),
+            str(getattr(finding, "evidence", "") or ""),
+        ]
+    )
     for candidate in re.findall(r"(?<!:)(/[A-Za-z0-9._~!$&'()*+,;=@%/-]+)", text):
         if not candidate.startswith("//"):
             paths.append(candidate)

@@ -49,4 +49,3 @@ def redact_text(value: Any, max_length: int = 1200) -> str:
     if len(text) > max_length:
         return text[:max_length] + "..."
     return text
-

@@ -96,7 +96,7 @@ def flatten_json_keys(data: Any, prefix: str = "") -> Set[str]:
 
 
 def extract_values_by_key(data: Any, target_keys: Set[str]) -> Dict[str, list]:
-    found = {}
+    found: Dict[str, list[Any]] = {}
 
     if isinstance(data, dict):
         for key, value in data.items():
@@ -127,14 +127,13 @@ def summarize_response(response, classifier_result=None) -> Dict[str, Any]:
     else:
         classification = classify_response(response, classifier_result)
 
-    parsed = safe_json(response) if (
-        classification["type"] == ResponseType.JSON_API or classification.get("is_json")
-    ) else None
+    parsed = (
+        safe_json(response)
+        if (classification["type"] == ResponseType.JSON_API or classification.get("is_json"))
+        else None
+    )
     keys = flatten_json_keys(parsed) if parsed is not None else set()
-    private_keys = sorted({
-        path for path in keys
-        if _normalize_key(path.split(".")[-1]) in _normalized_private_keys()
-    })
+    private_keys = sorted({path for path in keys if _normalize_key(path.split(".")[-1]) in _normalized_private_keys()})
     sensitive_keys = sensitive_json_key_paths(parsed)
     content_type = ""
     if response is not None:
@@ -168,22 +167,17 @@ def compare_response_matrix(responses_by_profile, baseline_404=None) -> Dict[str
         or _same_json_shape(summaries, "normal_user", "admin_user"),
         "normal_user_1_matches_user_2": _same_body(summaries, "normal_user_1", "normal_user_2"),
         "profiles_with_200_json": [
-            profile for profile, summary in summaries.items()
+            profile
+            for profile, summary in summaries.items()
             if summary["status_code"] == 200 and summary["response_type"] == ResponseType.JSON_API
         ],
     }
 
 
 def compare_response_summaries(profile_results: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
-    status_matrix = {
-        profile: result["status_code"]
-        for profile, result in (profile_results or {}).items()
-    }
+    status_matrix = {profile: result["status_code"] for profile, result in (profile_results or {}).items()}
 
-    response_types = {
-        profile: result["response_type"]
-        for profile, result in (profile_results or {}).items()
-    }
+    response_types = {profile: result["response_type"] for profile, result in (profile_results or {}).items()}
 
     private_data_profiles = [
         profile
@@ -197,7 +191,7 @@ def compare_response_summaries(profile_results: Dict[str, Dict[str, Any]]) -> Di
         if result.get("sensitive_keys_present") or result.get("sensitive_keys")
     ]
 
-    identical_body_groups = {}
+    identical_body_groups: Dict[str, list[str]] = {}
     for profile, result in (profile_results or {}).items():
         identical_body_groups.setdefault(result["body_hash"], []).append(profile)
 
@@ -215,10 +209,7 @@ def json_key_paths(data) -> Set[str]:
 
 
 def private_json_key_paths(data) -> Set[str]:
-    return {
-        path for path in json_key_paths(data)
-        if _normalize_key(path.split(".")[-1]) in _normalized_private_keys()
-    }
+    return {path for path in json_key_paths(data) if _normalize_key(path.split(".")[-1]) in _normalized_private_keys()}
 
 
 def sensitive_json_key_paths(data) -> Dict[str, str]:

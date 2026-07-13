@@ -47,14 +47,16 @@ def scan_pretalx_file_read(
         matched = _matched_fingerprints(res)
         version = extract_pretalx_version(res)
         if matched or version:
-            observations.append({
-                "path": path,
-                "url": url,
-                "response": res,
-                "classification": classification,
-                "matched": matched,
-                "version": version,
-            })
+            observations.append(
+                {
+                    "path": path,
+                    "url": url,
+                    "response": res,
+                    "classification": classification,
+                    "matched": matched,
+                    "version": version,
+                }
+            )
 
     if not observations:
         return []
@@ -82,7 +84,9 @@ def extract_pretalx_version(response):
 
 def _matched_fingerprints(response):
     headers = getattr(response, "headers", {}) or {}
-    haystack = " ".join(f"{key}: {value}" for key, value in headers.items()) + "\n" + (getattr(response, "text", "") or "")
+    haystack = (
+        " ".join(f"{key}: {value}" for key, value in headers.items()) + "\n" + (getattr(response, "text", "") or "")
+    )
     lower = haystack.lower()
     return [fingerprint for fingerprint in PRETALX_FINGERPRINTS if fingerprint.lower() in lower]
 
@@ -91,7 +95,11 @@ def _pretalx_detected_finding(base_url, observations, has_vulnerable_config):
     matched = sorted({item for obs in observations for item in obs["matched"]})
     versions = sorted({obs["version"] for obs in observations if obs["version"]})
     sample = observations[0]
-    note = "Configured vulnerable version list is empty; no vulnerability claim is made." if not has_vulnerable_config else "Configured vulnerable versions will be checked against visible exact versions."
+    note = (
+        "Configured vulnerable version list is empty; no vulnerability claim is made."
+        if not has_vulnerable_config
+        else "Configured vulnerable versions will be checked against visible exact versions."
+    )
     return Finding(
         title="pretalx instance detected",
         severity="Info",
@@ -119,7 +127,12 @@ def _pretalx_vulnerable_finding(base_url, observations, version):
         confidence="High",
         category="Vulnerable Application",
         description="A visible pretalx version matches the configured CVE-2023-28459 vulnerable version list. This scanner did not attempt file-read exploitation.",
-        evidence=_evidence(observations, sorted({item for obs in observations for item in obs["matched"]}), [version], "Exact configured version match."),
+        evidence=_evidence(
+            observations,
+            sorted({item for obs in observations for item in obs["matched"]}),
+            [version],
+            "Exact configured version match.",
+        ),
         recommendation="Upgrade pretalx to a patched version, review file access logs, and rotate exposed secrets if file disclosure is suspected.",
         url=sample["url"] or base_url,
         status="confirmed",

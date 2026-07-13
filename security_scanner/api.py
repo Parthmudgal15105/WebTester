@@ -54,4 +54,3 @@ def create_app():
         return jsonify(metasploit_modules_search_endpoint(tech, limit=limit))
 
     return app
-

@@ -34,22 +34,24 @@ def _large_query_check(client, url, baseline_404):
         return []
     classification = classify_response(res, baseline_404)
     if res.status_code >= 500:
-        return [Finding(
-            title="Large query string caused server error",
-            severity="Medium",
-            category="Resource Consumption",
-            description="A large query string caused a server-side error.",
-            evidence=f"Status: {res.status_code}\nResponse Type: {classification['type']}",
-            recommendation="Reject oversized query strings early and enforce request size limits.",
-            url=url,
-            confidence="Medium",
-            status="suspected",
-            response_type=classification["type"],
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-400",
-            owasp_category="API4:2023 Unrestricted Resource Consumption",
-        )]
+        return [
+            Finding(
+                title="Large query string caused server error",
+                severity="Medium",
+                category="Resource Consumption",
+                description="A large query string caused a server-side error.",
+                evidence=f"Status: {res.status_code}\nResponse Type: {classification['type']}",
+                recommendation="Reject oversized query strings early and enforce request size limits.",
+                url=url,
+                confidence="Medium",
+                status="suspected",
+                response_type=classification["type"],
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-400",
+                owasp_category="API4:2023 Unrestricted Resource Consumption",
+            )
+        ]
     return []
 
 
@@ -61,22 +63,24 @@ def _pagination_limit_check(client, url, baseline_404, max_limit_value):
         return []
     classification = classify_response(res, baseline_404)
     if res.status_code == 200 and classification["type"] == ResponseType.JSON_API and len(res.text or "") > 500_000:
-        return [Finding(
-            title="Pagination limit may be unrestricted",
-            severity="Medium",
-            category="Resource Consumption",
-            description="A very large limit/pageSize request returned a large JSON response.",
-            evidence=f"Status: {res.status_code}\nBody length: {len(res.text or '')}\nLimit sent: {max_limit_value}",
-            recommendation="Clamp pagination limits server-side and use bounded defaults.",
-            url=url,
-            confidence="Medium",
-            status="suspected",
-            response_type=classification["type"],
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-770",
-            owasp_category="API4:2023 Unrestricted Resource Consumption",
-        )]
+        return [
+            Finding(
+                title="Pagination limit may be unrestricted",
+                severity="Medium",
+                category="Resource Consumption",
+                description="A very large limit/pageSize request returned a large JSON response.",
+                evidence=f"Status: {res.status_code}\nBody length: {len(res.text or '')}\nLimit sent: {max_limit_value}",
+                recommendation="Clamp pagination limits server-side and use bounded defaults.",
+                url=url,
+                confidence="Medium",
+                status="suspected",
+                response_type=classification["type"],
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-770",
+                owasp_category="API4:2023 Unrestricted Resource Consumption",
+            )
+        ]
     return []
 
 
@@ -90,20 +94,22 @@ def _deep_json_check(client, url, baseline_404):
         return []
     classification = classify_response(res, baseline_404)
     if res.status_code >= 500:
-        return [Finding(
-            title="Deep JSON payload caused server error",
-            severity="Medium",
-            category="Resource Consumption",
-            description="A deeply nested JSON payload caused a server-side error.",
-            evidence=f"Status: {res.status_code}\nResponse Type: {classification['type']}",
-            recommendation="Enforce JSON depth limits and reject overly complex payloads early.",
-            url=url,
-            confidence="Medium",
-            status="suspected",
-            response_type=classification["type"],
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-400",
-            owasp_category="API4:2023 Unrestricted Resource Consumption",
-        )]
+        return [
+            Finding(
+                title="Deep JSON payload caused server error",
+                severity="Medium",
+                category="Resource Consumption",
+                description="A deeply nested JSON payload caused a server-side error.",
+                evidence=f"Status: {res.status_code}\nResponse Type: {classification['type']}",
+                recommendation="Enforce JSON depth limits and reject overly complex payloads early.",
+                url=url,
+                confidence="Medium",
+                status="suspected",
+                response_type=classification["type"],
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-400",
+                owasp_category="API4:2023 Unrestricted Resource Consumption",
+            )
+        ]
     return []

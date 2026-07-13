@@ -9,6 +9,7 @@ evidence of exposure because many frontend stacks return app shells or custom
 import json
 import re
 from collections import defaultdict
+from typing import Any
 
 from core.finding import Finding
 from core.baseline import is_same_as_homepage
@@ -47,16 +48,29 @@ SQL_MARKERS = (
 )
 
 API_DOC_PATHS = {
-    "/swagger", "/swagger-ui", "/swagger-ui.html", "/api/docs",
-    "/openapi.json", "/openapi.yaml", "/graphql", "/graphiql",
+    "/swagger",
+    "/swagger-ui",
+    "/swagger-ui.html",
+    "/api/docs",
+    "/openapi.json",
+    "/openapi.yaml",
+    "/graphql",
+    "/graphiql",
     "/graphql/console",
 }
 
 ADMIN_PATHS = {"/admin", "/admin/login", "/administrator", "/dashboard", "/cpanel", "/phpmyadmin"}
 
 DEBUG_PATHS = {
-    "/debug", "/trace", "/actuator", "/actuator/health", "/actuator/env",
-    "/__debug__", "/elmah.axd", "/phpinfo.php", "/info.php",
+    "/debug",
+    "/trace",
+    "/actuator",
+    "/actuator/health",
+    "/actuator/env",
+    "/__debug__",
+    "/elmah.axd",
+    "/phpinfo.php",
+    "/info.php",
 }
 
 
@@ -80,19 +94,21 @@ def file_content_match(path, text):
     if normalized_path == "/.git/config":
         required = ("[core]", "repositoryformatversion")
         supporting = ("filemode", "logallrefupdates", "bare =", "[remote ", "url =")
-        matched = all(marker in text_lower for marker in required) and any(marker in text_lower for marker in supporting)
-        return matched, "Matched file signature: .git/config core metadata"
+        git_matched = all(marker in text_lower for marker in required) and any(
+            marker in text_lower for marker in supporting
+        )
+        return git_matched, "Matched file signature: .git/config core metadata"
 
     if normalized_path == "/.git/head":
         return text.strip().startswith("ref: refs/heads/"), "Matched file signature: .git/HEAD branch ref"
 
     if normalized_path in {"/backup.sql", "/dump.sql", "/database.sql"}:
-        matched = [marker for marker in SQL_MARKERS if marker.lower() in text_lower]
-        return bool(matched), f"Matched file signature: SQL dump markers {matched}"
+        sql_matches = [marker for marker in SQL_MARKERS if marker.lower() in text_lower]
+        return bool(sql_matches), f"Matched file signature: SQL dump markers {sql_matches}"
 
     if normalized_path in {"/.ssh/id_rsa", "/id_rsa"} or normalized_path.endswith(".pem"):
-        matched = [marker for marker in PRIVATE_KEY_MARKERS if marker in text]
-        return bool(matched), f"Matched file signature: private key markers {matched}"
+        private_key_matches = [marker for marker in PRIVATE_KEY_MARKERS if marker in text]
+        return bool(private_key_matches), f"Matched file signature: private key markers {private_key_matches}"
 
     if normalized_path in {"/package.json", "/package-lock.json"}:
         try:
@@ -117,12 +133,16 @@ def file_content_match(path, text):
         return has_composer_fields, "Matched file signature: composer manifest JSON"
 
     if normalized_path == "/dockerfile":
-        matched = all(marker in text for marker in ("FROM ",)) and any(marker in text for marker in ("RUN ", "COPY ", "CMD ", "ENTRYPOINT "))
-        return matched, "Matched file signature: Dockerfile instructions"
+        dockerfile_matched = all(marker in text for marker in ("FROM ",)) and any(
+            marker in text for marker in ("RUN ", "COPY ", "CMD ", "ENTRYPOINT ")
+        )
+        return dockerfile_matched, "Matched file signature: Dockerfile instructions"
 
     if normalized_path == "/docker-compose.yml":
-        matched = "services:" in text_lower and ("version:" in text_lower or "image:" in text_lower or "build:" in text_lower)
-        return matched, "Matched file signature: docker-compose services"
+        compose_matched = "services:" in text_lower and (
+            "version:" in text_lower or "image:" in text_lower or "build:" in text_lower
+        )
+        return compose_matched, "Matched file signature: docker-compose services"
 
     return False, ""
 
@@ -152,11 +172,18 @@ def scan_exposed_files(client, base_url, paths, baseline_404=None, homepage_resp
             continue
 
         if is_same_as_homepage(res, homepage_response):
-            spa_observations.append((path, url, res, {
-                **classification,
-                "type": ResponseType.SPA_FALLBACK,
-                "reasons": classification.get("reasons", []) + ["High similarity to homepage response"],
-            }))
+            spa_observations.append(
+                (
+                    path,
+                    url,
+                    res,
+                    {
+                        **classification,
+                        "type": ResponseType.SPA_FALLBACK,
+                        "reasons": classification.get("reasons", []) + ["High similarity to homepage response"],
+                    },
+                )
+            )
             continue
 
         if status != 200:
@@ -186,19 +213,21 @@ def scan_exposed_files(client, base_url, paths, baseline_404=None, homepage_resp
             continue
 
         if normalized_path in {"/robots.txt", "/sitemap.xml"} and _looks_like_recon_file(normalized_path, res.text):
-            findings.append(Finding(
-                title=f"Reconnaissance file found: {path}",
-                severity="Info",
-                category="Information Disclosure",
-                description="Robots.txt or sitemap content is publicly accessible and may reveal site structure.",
-                evidence=f"Status: {status}, Content-Type: {classification['content_type']}",
-                recommendation="Review the file for sensitive paths. Do not rely on robots.txt for access control.",
-                url=url,
-                confidence="High",
-                status="informational",
-                response_type=response_type,
-                false_positive_risk="Low",
-            ))
+            findings.append(
+                Finding(
+                    title=f"Reconnaissance file found: {path}",
+                    severity="Info",
+                    category="Information Disclosure",
+                    description="Robots.txt or sitemap content is publicly accessible and may reveal site structure.",
+                    evidence=f"Status: {status}, Content-Type: {classification['content_type']}",
+                    recommendation="Review the file for sensitive paths. Do not rely on robots.txt for access control.",
+                    url=url,
+                    confidence="High",
+                    status="informational",
+                    response_type=response_type,
+                    false_positive_risk="Low",
+                )
+            )
 
     if soft_404_observations:
         findings.append(_grouped_soft_404_finding(soft_404_observations))
@@ -268,7 +297,15 @@ def _api_docs_finding(path, url, response, classification):
         else:
             return None
     elif normalized_path == "/api/docs":
-        doc_markers = ("api documentation", "swagger", "openapi", "redoc", "endpoint", "request body", "response schema")
+        doc_markers = (
+            "api documentation",
+            "swagger",
+            "openapi",
+            "redoc",
+            "endpoint",
+            "request body",
+            "response schema",
+        )
         matched = [marker for marker in doc_markers if marker in text_lower]
         if len(matched) >= 2:
             evidence = f"API documentation markers found: {matched}"
@@ -347,7 +384,16 @@ def _admin_finding(path, url, response, classification):
 
 def _debug_endpoint_finding(path, url, response, classification):
     text_lower = response.text.lower()
-    debug_markers = ("phpinfo()", "environment", "heap", "thread dump", "actuator", "trace", "debug", "system properties")
+    debug_markers = (
+        "phpinfo()",
+        "environment",
+        "heap",
+        "thread dump",
+        "actuator",
+        "trace",
+        "debug",
+        "system properties",
+    )
     matched = [marker for marker in debug_markers if marker in text_lower]
     if not matched:
         return None
@@ -370,8 +416,8 @@ def _debug_endpoint_finding(path, url, response, classification):
 
 
 def _grouped_soft_404_finding(observations):
-    signatures = defaultdict(lambda: {"count": 0, "sample_paths": [], "signature": None})
-    sample_paths = []
+    signatures: dict[Any, dict[str, Any]] = defaultdict(lambda: {"count": 0, "sample_paths": [], "signature": None})
+    sample_paths: list[str] = []
 
     for path, _, response, classification in observations:
         sig = response_signature(response, classification)
@@ -386,16 +432,18 @@ def _grouped_soft_404_finding(observations):
     signature_rows = []
     for group in signatures.values():
         sig = group["signature"]
-        signature_rows.append({
-            "count": group["count"],
-            "sample_paths": group["sample_paths"],
-            "status_code": sig["status_code"],
-            "content_type": sig["content_type"],
-            "body_length": sig["body_length"],
-            "title": sig["title"],
-            "hash": sig["hash"],
-            "matched_indicators": sig["matched_indicators"],
-        })
+        signature_rows.append(
+            {
+                "count": group["count"],
+                "sample_paths": group["sample_paths"],
+                "status_code": sig["status_code"],
+                "content_type": sig["content_type"],
+                "body_length": sig["body_length"],
+                "title": sig["title"],
+                "hash": sig["hash"],
+                "matched_indicators": sig["matched_indicators"],
+            }
+        )
 
     evidence = {
         "affected_paths_count": len(observations),

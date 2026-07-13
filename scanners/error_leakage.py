@@ -36,8 +36,17 @@ def scan_error_leakage(client, base_url, endpoints, baseline_404=None):
     findings = []
 
     test_inputs = [
-        "'", "\"", "<test>", "A" * 3000, "null", "undefined", "0", "-1",
-        "{\"unexpected\":\"type\"}", "[]", "{}",
+        "'",
+        '"',
+        "<test>",
+        "A" * 3000,
+        "null",
+        "undefined",
+        "0",
+        "-1",
+        '{"unexpected":"type"}',
+        "[]",
+        "{}",
     ]
 
     for endpoint in endpoints:
@@ -58,27 +67,29 @@ def scan_error_leakage(client, base_url, endpoints, baseline_404=None):
 
             matched = _technical_error_matches(res.text)
             if matched:
-                findings.append(Finding(
-                    title=f"Technical error leakage on {endpoint}",
-                    severity="Medium",
-                    category="Error Handling",
-                    description="Response contains stack trace, database error, file path, or runtime exception details.",
-                    evidence=(
-                        f"Matched technical indicators: {matched}\n"
-                        f"Status: {res.status_code}\n"
-                        f"Input: {test_input[:50]}\n"
-                        f"Response Type: {classification['type']}\n"
-                        f"Preview: {res.text[:240]}"
-                    ),
-                    recommendation="Return generic errors to clients and log technical details server-side only.",
-                    url=url,
-                    confidence="High",
-                    status="confirmed",
-                    response_type=classification["type"],
-                    false_positive_risk="Low",
-                    cwe_id="CWE-209",
-                    owasp_category="A05:2021 Security Misconfiguration",
-                ))
+                findings.append(
+                    Finding(
+                        title=f"Technical error leakage on {endpoint}",
+                        severity="Medium",
+                        category="Error Handling",
+                        description="Response contains stack trace, database error, file path, or runtime exception details.",
+                        evidence=(
+                            f"Matched technical indicators: {matched}\n"
+                            f"Status: {res.status_code}\n"
+                            f"Input: {test_input[:50]}\n"
+                            f"Response Type: {classification['type']}\n"
+                            f"Preview: {res.text[:240]}"
+                        ),
+                        recommendation="Return generic errors to clients and log technical details server-side only.",
+                        url=url,
+                        confidence="High",
+                        status="confirmed",
+                        response_type=classification["type"],
+                        false_positive_risk="Low",
+                        cwe_id="CWE-209",
+                        owasp_category="A05:2021 Security Misconfiguration",
+                    )
+                )
                 endpoint_flagged = True
 
     return findings

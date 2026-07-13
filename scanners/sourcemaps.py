@@ -32,15 +32,19 @@ def scan_sourcemaps(client, base_url):
         map_res = client.request("GET", map_url)
 
         if map_res and map_res.status_code == 200 and "sources" in map_res.text[:1000]:
-            findings.append(Finding(
-                title="Source map exposed",
-                severity="Medium", category="Information Disclosure",
-                description="Source maps reveal original source code and internal file paths.",
-                evidence=f"Accessible: {map_url}",
-                recommendation="Disable source maps in production builds or restrict access.",
-                url=map_url, cwe_id="CWE-540",
-                owasp_category="A05:2021 Security Misconfiguration",
-            ))
+            findings.append(
+                Finding(
+                    title="Source map exposed",
+                    severity="Medium",
+                    category="Information Disclosure",
+                    description="Source maps reveal original source code and internal file paths.",
+                    evidence=f"Accessible: {map_url}",
+                    recommendation="Disable source maps in production builds or restrict access.",
+                    url=map_url,
+                    cwe_id="CWE-540",
+                    owasp_category="A05:2021 Security Misconfiguration",
+                )
+            )
 
     # Check CSS source maps too
     for link in soup.find_all("link", rel="stylesheet"):
@@ -49,13 +53,16 @@ def scan_sourcemaps(client, base_url):
             css_map = urljoin(base_url, href) + ".map"
             map_res = client.request("GET", css_map)
             if map_res and map_res.status_code == 200 and "sources" in map_res.text[:1000]:
-                findings.append(Finding(
-                    title="CSS source map exposed",
-                    severity="Low", category="Information Disclosure",
-                    description="CSS source maps may reveal internal file structure.",
-                    evidence=f"Accessible: {css_map}",
-                    recommendation="Disable CSS source maps in production.",
-                    url=css_map,
-                ))
+                findings.append(
+                    Finding(
+                        title="CSS source map exposed",
+                        severity="Low",
+                        category="Information Disclosure",
+                        description="CSS source maps may reveal internal file structure.",
+                        evidence=f"Accessible: {css_map}",
+                        recommendation="Disable CSS source maps in production.",
+                        url=css_map,
+                    )
+                )
 
     return findings

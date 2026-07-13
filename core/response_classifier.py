@@ -24,17 +24,40 @@ class ResponseType:
     FORBIDDEN = "forbidden"
     REDIRECT = "redirect"
     STATIC_ASSET = "static_asset"
+    FILE_DOWNLOAD = "file_download"
+    WAF_BLOCK = "waf_block"
+    RATE_LIMIT = "rate_limit"
+    SERVER_ERROR = "server_error"
+    EMPTY = "empty_response"
     UNKNOWN = "unknown"
 
 
 STATIC_EXTENSIONS = (
-    ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico",
-    ".woff", ".woff2", ".ttf", ".eot", ".map", ".webp", ".avif",
+    ".js",
+    ".css",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".ico",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".eot",
+    ".map",
+    ".webp",
+    ".avif",
 )
 
 STATIC_CONTENT_TYPES = (
-    "text/css", "javascript", "image/", "font/", "application/font",
-    "application/octet-stream", "application/wasm",
+    "text/css",
+    "javascript",
+    "image/",
+    "font/",
+    "application/font",
+    "application/octet-stream",
+    "application/wasm",
 )
 
 SPA_MARKERS = (
@@ -82,6 +105,26 @@ AUTH_DENIAL_MARKERS = (
     "not authenticated",
 )
 
+WAF_MARKERS = (
+    "access denied",
+    "attention required",
+    "cloudflare ray id",
+    "request blocked",
+    "security policy",
+    "web application firewall",
+    "akamai reference",
+    "incapsula incident",
+)
+
+DOWNLOAD_CONTENT_TYPES = (
+    "application/zip",
+    "application/x-7z-compressed",
+    "application/gzip",
+    "application/pdf",
+    "application/vnd.ms-",
+    "application/vnd.openxmlformats-",
+)
+
 
 def classify_response(response, baseline_404=None):
     """Return a structured classification dictionary for a requests.Response."""
@@ -104,18 +147,102 @@ def classify_response(response, baseline_404=None):
 
     is_html = "text/html" in content_type_lower or _looks_like_html(text)
 
-    if _is_static_asset(content_type_lower, url):
-        reasons.append("Static asset content type or URL extension")
-        return _classification(
-            ResponseType.STATIC_ASSET, "High", reasons, content_type, status_code,
-            text, title=title, is_json=False, is_html=is_html,
-        )
-
     if status_code in (301, 302, 303, 307, 308):
         reasons.append(f"Redirect status {status_code}")
         return _classification(
-            ResponseType.REDIRECT, "High", reasons, content_type, status_code,
-            text, title=title, is_json=False, is_html=is_html,
+            ResponseType.REDIRECT,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=is_html,
+        )
+
+    if status_code == 429:
+        reasons.append("HTTP 429 rate-limit response")
+        return _classification(
+            ResponseType.RATE_LIMIT,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=is_html,
+        )
+
+    if status_code is not None and status_code >= 500:
+        reasons.append(f"HTTP {status_code} server error")
+        return _classification(
+            ResponseType.SERVER_ERROR,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=is_html,
+        )
+
+    if status_code in {204, 205, 304} or not text:
+        reasons.append("Response body is empty")
+        return _classification(
+            ResponseType.EMPTY,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=is_html,
+        )
+
+    if _looks_like_waf_block(status_code, body_lower, response.headers):
+        reasons.append("WAF/CDN block-page indicators found")
+        return _classification(
+            ResponseType.WAF_BLOCK,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=is_html,
+        )
+
+    if _is_file_download(content_type_lower, response.headers):
+        reasons.append("Download content type or Content-Disposition attachment")
+        return _classification(
+            ResponseType.FILE_DOWNLOAD,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=is_html,
+        )
+
+    if _is_static_asset(content_type_lower, url):
+        reasons.append("Static asset content type or URL extension")
+        return _classification(
+            ResponseType.STATIC_ASSET,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=is_html,
         )
 
     if "application/json" in content_type_lower:
@@ -135,56 +262,116 @@ def classify_response(response, baseline_404=None):
     if status_code == 401 or denial_reason == ResponseType.UNAUTHORIZED:
         reasons.append("HTTP 401 or authentication denial message")
         return _classification(
-            ResponseType.UNAUTHORIZED, "High", reasons, content_type, status_code,
-            text, title=title, is_json=is_json, is_html=is_html, json_keys=json_keys,
+            ResponseType.UNAUTHORIZED,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=is_json,
+            is_html=is_html,
+            json_keys=json_keys,
         )
 
     if status_code == 403 or denial_reason == ResponseType.FORBIDDEN:
         reasons.append("HTTP 403 or authorization denial message")
         return _classification(
-            ResponseType.FORBIDDEN, "High", reasons, content_type, status_code,
-            text, title=title, is_json=is_json, is_html=is_html, json_keys=json_keys,
+            ResponseType.FORBIDDEN,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=is_json,
+            is_html=is_html,
+            json_keys=json_keys,
         )
 
     if is_json:
         reasons.append("Content-Type is application/json and body parses as JSON")
         return _classification(
-            ResponseType.JSON_API, "High", reasons, content_type, status_code,
-            text, title=title, is_json=True, is_html=False, json_keys=json_keys,
+            ResponseType.JSON_API,
+            "High",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=True,
+            is_html=False,
+            json_keys=json_keys,
         )
 
     if is_html:
         soft_404_reasons = _soft_404_reasons(response, text, title, baseline_404)
         if soft_404_reasons:
             return _classification(
-                ResponseType.SOFT_404, "High", soft_404_reasons, content_type,
-                status_code, text, title=title, is_json=False, is_html=True,
+                ResponseType.SOFT_404,
+                "High",
+                soft_404_reasons,
+                content_type,
+                status_code,
+                text,
+                title=title,
+                is_json=False,
+                is_html=True,
             )
 
         if _looks_like_login(title, body_lower):
             reasons.append("HTML contains login/sign-in form markers")
             return _classification(
-                ResponseType.LOGIN_PAGE, "Medium", reasons, content_type,
-                status_code, text, title=title, is_json=False, is_html=True,
+                ResponseType.LOGIN_PAGE,
+                "Medium",
+                reasons,
+                content_type,
+                status_code,
+                text,
+                title=title,
+                is_json=False,
+                is_html=True,
             )
 
         if status_code == 200 and "text/html" in content_type_lower and _looks_like_spa(body_lower):
             reasons.append("HTML app shell markers found")
             return _classification(
-                ResponseType.SPA_FALLBACK, "High", reasons, content_type,
-                status_code, text, title=title, is_json=False, is_html=True,
+                ResponseType.SPA_FALLBACK,
+                "High",
+                reasons,
+                content_type,
+                status_code,
+                text,
+                title=title,
+                is_json=False,
+                is_html=True,
             )
 
         reasons.append("HTML response without a more specific classification")
         return _classification(
-            ResponseType.HTML_PAGE, "Medium", reasons, content_type, status_code,
-            text, title=title, is_json=False, is_html=True,
+            ResponseType.HTML_PAGE,
+            "Medium",
+            reasons,
+            content_type,
+            status_code,
+            text,
+            title=title,
+            is_json=False,
+            is_html=True,
         )
 
     reasons.append("Response did not match known API, HTML, redirect, denial, or static patterns")
     return _classification(
-        ResponseType.UNKNOWN, "Low", reasons, content_type, status_code, text,
-        title=title, is_json=is_json, is_html=is_html, json_keys=json_keys,
+        ResponseType.UNKNOWN,
+        "Low",
+        reasons,
+        content_type,
+        status_code,
+        text,
+        title=title,
+        is_json=is_json,
+        is_html=is_html,
+        json_keys=json_keys,
     )
 
 
@@ -212,6 +399,33 @@ def build_404_baseline(client, base_url, path="/__scanner_random_not_found_93847
         "simhash": simhash(normalized),
         "markers": markers,
         "response": response,
+    }
+
+
+def response_fingerprint(response):
+    """Build a serializable stable baseline fingerprint without retaining the body."""
+    if response is None:
+        return None
+    if isinstance(response, dict):
+        raw_response = response.get("response")
+        if raw_response is not None:
+            fingerprint = response_fingerprint(raw_response)
+            if fingerprint:
+                fingerprint["normalized_body"] = response.get("normalized_body", fingerprint["normalized_body"])
+                fingerprint["normalized_hash"] = response.get("normalized_hash", fingerprint["normalized_hash"])
+            return fingerprint
+        return {key: value for key, value in response.items() if key != "response"}
+    classification = classify_response(response)
+    text = _response_text(response)
+    normalized = normalize_body(text)
+    signature = response_signature(response, classification)
+    return {
+        **signature,
+        "classification": classification["type"],
+        "classification_confidence": classification["confidence"],
+        "normalized_hash": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+        "normalized_body": normalized[:12000],
+        "json_keys": classification.get("json_keys", [])[:100],
     }
 
 
@@ -269,6 +483,40 @@ def response_signature(response, classification=None):
         "hash": hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:16],
         "simhash": simhash(normalized),
         "matched_indicators": classification.get("reasons", []),
+        "json_keys": classification.get("json_keys", []),
+    }
+
+
+def compare_response_fingerprints(response, baseline, max_body_chars=12000):
+    """Return deterministic similarity signals against a response or baseline dictionary."""
+    if response is None or baseline is None:
+        return {
+            "similarity": 0.0,
+            "same_status": False,
+            "same_content_type": False,
+            "same_title": False,
+            "similar_length": False,
+        }
+    current_text = _response_text(response)
+    current = response_signature(response)
+    baseline_data = _coerce_baseline(baseline) or {}
+    baseline_text = baseline_data.get("normalized_body", "")
+    current_normalized = normalize_body(current_text)
+    similarity = (
+        SequenceMatcher(None, current_normalized[:max_body_chars], baseline_text[:max_body_chars]).ratio()
+        if baseline_text
+        else 0.0
+    )
+    baseline_length = max(int(baseline_data.get("body_length") or 1), 1)
+    return {
+        "similarity": round(similarity, 4),
+        "same_status": current["status_code"] == baseline_data.get("status_code"),
+        "same_content_type": _base_content_type(current["content_type"])
+        == _base_content_type(baseline_data.get("content_type", "")),
+        "same_title": bool(current["title"] and current["title"] == baseline_data.get("title")),
+        "similar_length": abs(current["body_length"] - baseline_length) / baseline_length <= 0.10,
+        "current_hash": current["hash"],
+        "baseline_hash": str(baseline_data.get("normalized_hash") or "")[:16],
     }
 
 
@@ -285,8 +533,18 @@ def is_html_fallback_type(response_type):
     }
 
 
-def _classification(response_type, confidence, reasons, content_type, status_code, text,
-                    title="", is_json=False, is_html=False, json_keys=None):
+def _classification(
+    response_type,
+    confidence,
+    reasons,
+    content_type,
+    status_code,
+    text,
+    title="",
+    is_json=False,
+    is_html=False,
+    json_keys=None,
+):
     return {
         "type": response_type,
         "confidence": confidence,
@@ -310,10 +568,32 @@ def _response_text(response):
 
 def _is_static_asset(content_type_lower, url):
     parsed_path = urlparse(url).path.lower()
-    return (
-        any(kind in content_type_lower for kind in STATIC_CONTENT_TYPES)
-        or parsed_path.endswith(STATIC_EXTENSIONS)
+    return any(kind in content_type_lower for kind in STATIC_CONTENT_TYPES) or parsed_path.endswith(STATIC_EXTENSIONS)
+
+
+def _is_file_download(content_type_lower, headers):
+    disposition = (headers.get("Content-Disposition", "") or "").lower()
+    return "attachment" in disposition or any(value in content_type_lower for value in DOWNLOAD_CONTENT_TYPES)
+
+
+def _looks_like_waf_block(status_code, body_lower, headers):
+    if status_code not in {200, 403, 406, 429, 503}:
+        return False
+    server = " ".join(
+        [
+            str(headers.get("Server", "")),
+            str(headers.get("CF-Ray", "")),
+            str(headers.get("X-Sucuri-ID", "")),
+        ]
+    ).lower()
+    return any(marker in body_lower[:10000] for marker in WAF_MARKERS) and any(
+        marker in f"{server} {body_lower[:2000]}"
+        for marker in ("cloudflare", "akamai", "sucuri", "incapsula", "firewall", "blocked", "access denied")
     )
+
+
+def _base_content_type(value):
+    return str(value or "").split(";", 1)[0].strip().lower()
 
 
 def _looks_like_html(text):

@@ -33,7 +33,11 @@ class RecordingClient:
         path = path.split("?", 1)[0]
         key = (method.upper(), path)
         fallback = ("ANY", path)
-        return self.responses.get(key) or self.responses.get(fallback) or FakeResponse(404, "not found", {"Content-Type": "text/plain"}, url)
+        return (
+            self.responses.get(key)
+            or self.responses.get(fallback)
+            or FakeResponse(404, "not found", {"Content-Type": "text/plain"}, url)
+        )
 
 
 def assert_no_destructive_methods(client):
@@ -41,9 +45,11 @@ def assert_no_destructive_methods(client):
 
 
 def test_http_put_allow_header_creates_medium_finding():
-    client = RecordingClient({
-        ("OPTIONS", "/"): FakeResponse(200, "", {"Allow": "GET, POST, PUT, OPTIONS"}),
-    })
+    client = RecordingClient(
+        {
+            ("OPTIONS", "/"): FakeResponse(200, "", {"Allow": "GET, POST, PUT, OPTIONS"}),
+        }
+    )
 
     findings = scan_http_put_detection(client, BASE)
 
@@ -52,9 +58,11 @@ def test_http_put_allow_header_creates_medium_finding():
 
 
 def test_http_put_absent_creates_no_put_finding():
-    client = RecordingClient({
-        ("OPTIONS", "/"): FakeResponse(200, "", {"Allow": "GET, POST, OPTIONS"}),
-    })
+    client = RecordingClient(
+        {
+            ("OPTIONS", "/"): FakeResponse(200, "", {"Allow": "GET, POST, OPTIONS"}),
+        }
+    )
 
     findings = scan_http_put_detection(client, BASE)
 
@@ -63,9 +71,11 @@ def test_http_put_absent_creates_no_put_finding():
 
 
 def test_trace_advertised_creates_medium_finding():
-    client = RecordingClient({
-        ("OPTIONS", "/"): FakeResponse(200, "", {"Access-Control-Allow-Methods": "GET, TRACE, OPTIONS"}),
-    })
+    client = RecordingClient(
+        {
+            ("OPTIONS", "/"): FakeResponse(200, "", {"Access-Control-Allow-Methods": "GET, TRACE, OPTIONS"}),
+        }
+    )
 
     findings = scan_http_put_detection(client, BASE)
 
@@ -75,12 +85,16 @@ def test_trace_advertised_creates_medium_finding():
 
 def wordpress_client_for_version(version):
     html = f'<html><meta name="generator" content="WordPress {version}"><script src="/wp-includes/js/wp.js?ver={version}"></script></html>'
-    return RecordingClient({
-        ("GET", "/"): FakeResponse(200, html, {"Content-Type": "text/html"}),
-        ("GET", "/wp-json/"): FakeResponse(200, '{"name":"site","namespaces":["wp/v2"]}', {"Content-Type": "application/json"}),
-        ("GET", "/wp-json/wp/v2/posts"): FakeResponse(200, "[]", {"Content-Type": "application/json"}),
-        ("GET", "/readme.html"): FakeResponse(404, "not found", {"Content-Type": "text/html"}),
-    })
+    return RecordingClient(
+        {
+            ("GET", "/"): FakeResponse(200, html, {"Content-Type": "text/html"}),
+            ("GET", "/wp-json/"): FakeResponse(
+                200, '{"name":"site","namespaces":["wp/v2"]}', {"Content-Type": "application/json"}
+            ),
+            ("GET", "/wp-json/wp/v2/posts"): FakeResponse(200, "[]", {"Content-Type": "application/json"}),
+            ("GET", "/readme.html"): FakeResponse(404, "not found", {"Content-Type": "text/html"}),
+        }
+    )
 
 
 def test_wordpress_470_detected_as_vulnerable():
@@ -88,7 +102,10 @@ def test_wordpress_470_detected_as_vulnerable():
 
     findings = scan_wordpress_content_injection(client, BASE)
 
-    assert any(f.title == "Potentially vulnerable WordPress REST API content injection version detected" and f.verified for f in findings)
+    assert any(
+        f.title == "Potentially vulnerable WordPress REST API content injection version detected" and f.verified
+        for f in findings
+    )
     assert_no_destructive_methods(client)
 
 
@@ -97,7 +114,9 @@ def test_wordpress_471_detected_as_vulnerable():
 
     findings = scan_wordpress_content_injection(client, BASE)
 
-    assert any(f.title == "Potentially vulnerable WordPress REST API content injection version detected" for f in findings)
+    assert any(
+        f.title == "Potentially vulnerable WordPress REST API content injection version detected" for f in findings
+    )
     assert_no_destructive_methods(client)
 
 
@@ -106,18 +125,24 @@ def test_wordpress_472_not_flagged():
 
     findings = scan_wordpress_content_injection(client, BASE)
 
-    assert not any(f.title == "Potentially vulnerable WordPress REST API content injection version detected" for f in findings)
+    assert not any(
+        f.title == "Potentially vulnerable WordPress REST API content injection version detected" for f in findings
+    )
     assert any(f.title == "WordPress installation detected" for f in findings)
     assert_no_destructive_methods(client)
 
 
 def test_wordpress_unknown_version_info_only():
-    client = RecordingClient({
-        ("GET", "/"): FakeResponse(200, '<html><script src="/wp-content/theme/app.js"></script></html>', {"Content-Type": "text/html"}),
-        ("GET", "/wp-json/"): FakeResponse(200, '{"namespaces":["wp/v2"]}', {"Content-Type": "application/json"}),
-        ("GET", "/wp-json/wp/v2/posts"): FakeResponse(200, "[]", {"Content-Type": "application/json"}),
-        ("GET", "/readme.html"): FakeResponse(404, "not found", {"Content-Type": "text/html"}),
-    })
+    client = RecordingClient(
+        {
+            ("GET", "/"): FakeResponse(
+                200, '<html><script src="/wp-content/theme/app.js"></script></html>', {"Content-Type": "text/html"}
+            ),
+            ("GET", "/wp-json/"): FakeResponse(200, '{"namespaces":["wp/v2"]}', {"Content-Type": "application/json"}),
+            ("GET", "/wp-json/wp/v2/posts"): FakeResponse(200, "[]", {"Content-Type": "application/json"}),
+            ("GET", "/readme.html"): FakeResponse(404, "not found", {"Content-Type": "text/html"}),
+        }
+    )
 
     findings = scan_wordpress_content_injection(client, BASE)
 
@@ -126,13 +151,17 @@ def test_wordpress_unknown_version_info_only():
 
 
 def test_wordpress_soft_404_readme_ignored():
-    homepage = FakeResponse(200, '<html><script src="/wp-content/theme/app.js"></script></html>', {"Content-Type": "text/html"})
-    client = RecordingClient({
-        ("GET", "/"): homepage,
-        ("GET", "/wp-json/"): FakeResponse(200, '{"namespaces":["wp/v2"]}', {"Content-Type": "application/json"}),
-        ("GET", "/wp-json/wp/v2/posts"): FakeResponse(200, "[]", {"Content-Type": "application/json"}),
-        ("GET", "/readme.html"): FakeResponse(200, homepage.text, homepage.headers),
-    })
+    homepage = FakeResponse(
+        200, '<html><script src="/wp-content/theme/app.js"></script></html>', {"Content-Type": "text/html"}
+    )
+    client = RecordingClient(
+        {
+            ("GET", "/"): homepage,
+            ("GET", "/wp-json/"): FakeResponse(200, '{"namespaces":["wp/v2"]}', {"Content-Type": "application/json"}),
+            ("GET", "/wp-json/wp/v2/posts"): FakeResponse(200, "[]", {"Content-Type": "application/json"}),
+            ("GET", "/readme.html"): FakeResponse(200, homepage.text, homepage.headers),
+        }
+    )
 
     findings = scan_wordpress_content_injection(client, BASE, homepage_response=homepage)
 
@@ -141,11 +170,15 @@ def test_wordpress_soft_404_readme_ignored():
 
 
 def test_pretalx_fingerprint_detected_unknown_version_info_only():
-    client = RecordingClient({
-        ("GET", "/"): FakeResponse(200, '<footer>Powered by pretalx</footer><a href="/orga/">orga</a>', {"Content-Type": "text/html"}),
-        ("GET", "/orga/"): FakeResponse(200, "pretalx organiser login", {"Content-Type": "text/html"}),
-        ("GET", "/cfp/"): FakeResponse(200, "Call for Participation", {"Content-Type": "text/html"}),
-    })
+    client = RecordingClient(
+        {
+            ("GET", "/"): FakeResponse(
+                200, '<footer>Powered by pretalx</footer><a href="/orga/">orga</a>', {"Content-Type": "text/html"}
+            ),
+            ("GET", "/orga/"): FakeResponse(200, "pretalx organiser login", {"Content-Type": "text/html"}),
+            ("GET", "/cfp/"): FakeResponse(200, "Call for Participation", {"Content-Type": "text/html"}),
+        }
+    )
 
     findings = scan_pretalx_file_read(client, BASE, vulnerable_versions=[])
 
@@ -156,9 +189,11 @@ def test_pretalx_fingerprint_detected_unknown_version_info_only():
 
 
 def test_pretalx_config_empty_does_not_claim_vulnerable():
-    client = RecordingClient({
-        ("GET", "/"): FakeResponse(200, "pretalx 9.9.9 Powered by pretalx", {"Content-Type": "text/html"}),
-    })
+    client = RecordingClient(
+        {
+            ("GET", "/"): FakeResponse(200, "pretalx 9.9.9 Powered by pretalx", {"Content-Type": "text/html"}),
+        }
+    )
 
     findings = scan_pretalx_file_read(client, BASE, vulnerable_versions=[])
 
@@ -166,13 +201,17 @@ def test_pretalx_config_empty_does_not_claim_vulnerable():
 
 
 def test_telerik_fingerprint_detected_exposure_only():
-    client = RecordingClient({
-        ("GET", "/"): FakeResponse(200, "Telerik Report Server Login", {"Content-Type": "text/html"}),
-        ("GET", "/Account/Login"): FakeResponse(200, "Progress Telerik Report Server", {"Content-Type": "text/html"}),
-        ("GET", "/ReportServer"): FakeResponse(401, "Report Server", {"Content-Type": "text/html"}),
-        ("GET", "/ReportServer/Account/Login"): FakeResponse(200, "Telerik", {"Content-Type": "text/html"}),
-        ("GET", "/api/"): FakeResponse(401, "Unauthorized", {"Content-Type": "application/json"}),
-    })
+    client = RecordingClient(
+        {
+            ("GET", "/"): FakeResponse(200, "Telerik Report Server Login", {"Content-Type": "text/html"}),
+            ("GET", "/Account/Login"): FakeResponse(
+                200, "Progress Telerik Report Server", {"Content-Type": "text/html"}
+            ),
+            ("GET", "/ReportServer"): FakeResponse(401, "Report Server", {"Content-Type": "text/html"}),
+            ("GET", "/ReportServer/Account/Login"): FakeResponse(200, "Telerik", {"Content-Type": "text/html"}),
+            ("GET", "/api/"): FakeResponse(401, "Unauthorized", {"Content-Type": "application/json"}),
+        }
+    )
 
     findings = scan_telerik_report_server_exposure(client, BASE, vulnerable_versions=[])
 
@@ -183,9 +222,11 @@ def test_telerik_fingerprint_detected_exposure_only():
 
 
 def test_telerik_unknown_version_no_vulnerable_claim():
-    client = RecordingClient({
-        ("GET", "/"): FakeResponse(200, "Progress Telerik Report Server", {"Content-Type": "text/html"}),
-    })
+    client = RecordingClient(
+        {
+            ("GET", "/"): FakeResponse(200, "Progress Telerik Report Server", {"Content-Type": "text/html"}),
+        }
+    )
 
     findings = scan_telerik_report_server_exposure(client, BASE, vulnerable_versions=[])
 
@@ -194,9 +235,11 @@ def test_telerik_unknown_version_no_vulnerable_claim():
 
 
 def test_new_scanner_findings_include_safe_check_true():
-    client = RecordingClient({
-        ("OPTIONS", "/"): FakeResponse(200, "", {"Allow": "GET, PUT, OPTIONS"}),
-    })
+    client = RecordingClient(
+        {
+            ("OPTIONS", "/"): FakeResponse(200, "", {"Allow": "GET, PUT, OPTIONS"}),
+        }
+    )
 
     findings = scan_http_put_detection(client, BASE)
 

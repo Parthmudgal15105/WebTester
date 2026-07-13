@@ -34,7 +34,8 @@ PLUGIN_CHECKS = {
         "display": "WordPress Total Upkeep/BoldGrid Backup",
         "detected_title": "WordPress Total Upkeep/BoldGrid Backup plugin detected",
         "vulnerable_title": "Potentially vulnerable Total Upkeep/BoldGrid Backup version detected",
-        "is_vulnerable": lambda version: bool(normalize_version(version)) and normalize_version(version) < normalize_version("1.14.10"),
+        "is_vulnerable": lambda version: bool(normalize_version(version))
+        and normalize_version(version) < normalize_version("1.14.10"),
         "recommendation": "Update plugin, move backups outside web root, block backup directories, and rotate credentials if backups were exposed.",
     },
 }

@@ -29,65 +29,71 @@ def scan_http_put_detection(client, base_url, risky_methods=None):
     advertised = [method for method in risky_methods if method in allowed]
 
     if "PUT" in advertised:
-        findings.append(Finding(
-            title="HTTP PUT method appears enabled",
-            severity="Medium",
-            confidence="Medium",
-            category="HTTP Method Misconfiguration",
-            description="The server advertises PUT in OPTIONS response headers. This scanner did not execute PUT.",
-            evidence=_evidence(res, advertised),
-            recommendation="Disable PUT if not required. If PUT is required, enforce authentication, authorization, file type restrictions, and storage outside executable web paths.",
-            url=base_url,
-            status="suspected",
-            verified=False,
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-650",
-            owasp_category="A05:2021-Security Misconfiguration",
-            scanner="http_put_detection",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="HTTP PUT method appears enabled",
+                severity="Medium",
+                confidence="Medium",
+                category="HTTP Method Misconfiguration",
+                description="The server advertises PUT in OPTIONS response headers. This scanner did not execute PUT.",
+                evidence=_evidence(res, advertised),
+                recommendation="Disable PUT if not required. If PUT is required, enforce authentication, authorization, file type restrictions, and storage outside executable web paths.",
+                url=base_url,
+                status="suspected",
+                verified=False,
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-650",
+                owasp_category="A05:2021-Security Misconfiguration",
+                scanner="http_put_detection",
+                safe_check=True,
+            )
+        )
 
     if "TRACE" in advertised:
-        findings.append(Finding(
-            title="HTTP TRACE method appears enabled",
-            severity="Medium",
-            confidence="Medium",
-            category="HTTP Method Misconfiguration",
-            description="The server advertises TRACE in OPTIONS response headers. This scanner did not execute TRACE.",
-            evidence=_evidence(res, advertised),
-            recommendation="Disable TRACE to reduce cross-site tracing risk.",
-            url=base_url,
-            status="suspected",
-            verified=False,
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-693",
-            owasp_category="A05:2021-Security Misconfiguration",
-            scanner="http_put_detection",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="HTTP TRACE method appears enabled",
+                severity="Medium",
+                confidence="Medium",
+                category="HTTP Method Misconfiguration",
+                description="The server advertises TRACE in OPTIONS response headers. This scanner did not execute TRACE.",
+                evidence=_evidence(res, advertised),
+                recommendation="Disable TRACE to reduce cross-site tracing risk.",
+                url=base_url,
+                status="suspected",
+                verified=False,
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-693",
+                owasp_category="A05:2021-Security Misconfiguration",
+                scanner="http_put_detection",
+                safe_check=True,
+            )
+        )
 
     other_risky = [method for method in advertised if method not in {"PUT", "TRACE"}]
     if other_risky:
-        findings.append(Finding(
-            title="Risky HTTP methods appear advertised",
-            severity="Low",
-            confidence="Medium",
-            category="HTTP Method Misconfiguration",
-            description="The server advertises potentially risky HTTP methods. This scanner did not execute them.",
-            evidence=_evidence(res, other_risky),
-            recommendation="Allow only required HTTP methods and require authentication and authorization for state-changing methods.",
-            url=base_url,
-            status="suspected",
-            verified=False,
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-749",
-            owasp_category="A05:2021-Security Misconfiguration",
-            scanner="http_put_detection",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="Risky HTTP methods appear advertised",
+                severity="Low",
+                confidence="Medium",
+                category="HTTP Method Misconfiguration",
+                description="The server advertises potentially risky HTTP methods. This scanner did not execute them.",
+                evidence=_evidence(res, other_risky),
+                recommendation="Allow only required HTTP methods and require authentication and authorization for state-changing methods.",
+                url=base_url,
+                status="suspected",
+                verified=False,
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-749",
+                owasp_category="A05:2021-Security Misconfiguration",
+                scanner="http_put_detection",
+                safe_check=True,
+            )
+        )
 
     return findings
 

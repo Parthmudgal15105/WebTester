@@ -15,9 +15,16 @@ from unittest.mock import patch, MagicMock
 sys.path.insert(0, str(Path(__file__).parent))
 
 from cli.auth_manager import (
-    auth_add, auth_list, auth_remove,
-    ensure_gitignore, _read_env_file, _set_env_value,
-    _get_env_value, _remove_env_key, ENV_FILE, GITIGNORE_FILE,
+    auth_add,
+    auth_list,
+    auth_remove,
+    ensure_gitignore,
+    _read_env_file,
+    _set_env_value,
+    _get_env_value,
+    _remove_env_key,
+    ENV_FILE,
+    GITIGNORE_FILE,
 )
 from core.auth import mask_secret
 
@@ -28,6 +35,7 @@ def clean_env_files(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # Patch module-level Path references.
     import cli.auth_manager as am
+
     monkeypatch.setattr(am, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(am, "GITIGNORE_FILE", tmp_path / ".gitignore")
     yield tmp_path
@@ -37,6 +45,7 @@ class TestAuthAdd:
     def test_bearer_adds_prefix(self, clean_env_files, capsys):
         auth_add("normal_user_1", bearer="eyJhbGciOiJIUzI1NiJ9.test")
         import cli.auth_manager as am
+
         value = _get_env_value("WEBTESTER_NORMAL_USER_1_AUTH_HEADER")
         assert value is not None
         assert value.startswith("Bearer ")
@@ -54,6 +63,7 @@ class TestAuthAdd:
     def test_cookie_saves_correctly(self, clean_env_files, capsys):
         auth_add("normal_user_1", cookie="sessionid=abc123; csrftoken=xyz456")
         import cli.auth_manager as am
+
         value = _get_env_value("WEBTESTER_NORMAL_USER_1_COOKIE")
         assert value == "sessionid=abc123; csrftoken=xyz456"
         output = capsys.readouterr().out
@@ -101,12 +111,14 @@ class TestAuthRemove:
 class TestEnsureGitignore:
     def test_creates_gitignore_with_env(self, clean_env_files):
         import cli.auth_manager as am
+
         ensure_gitignore()
         content = am.GITIGNORE_FILE.read_text(encoding="utf-8")
         assert ".env" in content
 
     def test_does_not_duplicate(self, clean_env_files):
         import cli.auth_manager as am
+
         am.GITIGNORE_FILE.write_text(".env\n__pycache__/\n", encoding="utf-8")
         ensure_gitignore()
         content = am.GITIGNORE_FILE.read_text(encoding="utf-8")
@@ -127,6 +139,7 @@ class TestEndpointsPreview:
     def test_detects_duplicate_prefix(self, clean_env_files, capsys):
         import yaml
         import cli.auth_manager as am
+
         config = {
             "target": {
                 "frontend_url": "https://example.com",
@@ -142,6 +155,7 @@ class TestEndpointsPreview:
         config_path.write_text(yaml.dump(config), encoding="utf-8")
 
         from cli.endpoints import run_endpoints_preview
+
         run_endpoints_preview(str(config_path))
         output = capsys.readouterr().out
         assert "WARNING" in output or "duplicate" in output.lower() or "Suggested fix" in output
@@ -165,6 +179,7 @@ class TestEnvFile:
     def test_env_in_gitignore(self, clean_env_files):
         """Verify .env is always added to .gitignore on auth operations."""
         import cli.auth_manager as am
+
         auth_add("normal_user_1", bearer="test_token")
         content = am.GITIGNORE_FILE.read_text(encoding="utf-8")
         assert ".env" in content

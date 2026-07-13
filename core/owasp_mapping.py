@@ -210,11 +210,13 @@ def infer_mapping(finding) -> SecurityMapping:
     if key:
         return MAPPINGS[key]
 
-    haystack = " ".join([
-        str(getattr(finding, "title", "")),
-        str(getattr(finding, "category", "")),
-        str(getattr(finding, "description", "")),
-    ]).lower()
+    haystack = " ".join(
+        [
+            str(getattr(finding, "title", "")),
+            str(getattr(finding, "category", "")),
+            str(getattr(finding, "description", "")),
+        ]
+    ).lower()
     for keyword, mapping_key in KEYWORDS:
         if keyword in haystack:
             return MAPPINGS[mapping_key]
@@ -237,12 +239,15 @@ def apply_mapping(finding):
         finding.cwe_id = mapping.cwe
     if not getattr(finding, "owasp_category", None):
         finding.owasp_category = mapping.owasp_top10
-    finding.metadata.setdefault("owasp_mapping", {
-        "owasp_top10": finding.owasp_top10,
-        "owasp_api": finding.owasp_api,
-        "owasp_llm": finding.owasp_llm,
-        "asvs": finding.asvs_control,
-        "cwe": finding.cwe_id,
-        "risk_category": finding.risk_category,
-    })
+    finding.metadata.setdefault(
+        "owasp_mapping",
+        {
+            "owasp_top10": finding.owasp_top10,
+            "owasp_api": finding.owasp_api,
+            "owasp_llm": finding.owasp_llm,
+            "asvs": finding.asvs_control,
+            "cwe": finding.cwe_id,
+            "risk_category": finding.risk_category,
+        },
+    )
     return finding

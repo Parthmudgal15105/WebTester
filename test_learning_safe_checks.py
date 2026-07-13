@@ -36,9 +36,13 @@ class FakeClient:
 
 
 def test_grafana_fingerprint_detection():
-    client = FakeClient({
-        "/": FakeResponse(200, '<html><body class="grafana-app">Grafana</body></html>', {"Content-Type": "text/html"}),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(
+                200, '<html><body class="grafana-app">Grafana</body></html>', {"Content-Type": "text/html"}
+            ),
+        }
+    )
 
     findings = scan_grafana_exposure(client, BASE)
 
@@ -53,15 +57,19 @@ def test_grafana_vulnerable_version_comparison():
 
 
 def test_spring_cloud_config_json_detection():
-    body = json.dumps({
-        "name": "application",
-        "profiles": ["default"],
-        "label": "main",
-        "propertySources": [{"name": "repo/application.yml", "source": {"feature": "on"}}],
-    })
-    client = FakeClient({
-        "/application/default": FakeResponse(200, body, {"Content-Type": "application/json"}),
-    })
+    body = json.dumps(
+        {
+            "name": "application",
+            "profiles": ["default"],
+            "label": "main",
+            "propertySources": [{"name": "repo/application.yml", "source": {"feature": "on"}}],
+        }
+    )
+    client = FakeClient(
+        {
+            "/application/default": FakeResponse(200, body, {"Content-Type": "application/json"}),
+        }
+    )
 
     findings = scan_spring_cloud_config_exposure(client, BASE)
 
@@ -103,7 +111,9 @@ def test_sql_dump_keyword_detection():
 
 
 def test_directory_listing_detection():
-    response = FakeResponse(200, "<h1>Index of /backup</h1><a>Parent Directory</a><a>site.zip</a>", {"Content-Type": "text/html"})
+    response = FakeResponse(
+        200, "<h1>Index of /backup</h1><a>Parent Directory</a><a>site.zip</a>", {"Content-Type": "text/html"}
+    )
 
     assert backup_evidence_type(response, "/wp-content/backups/")
 
@@ -112,17 +122,23 @@ def test_nginx_vulnerable_version_detection():
     assert is_vulnerable_nginx_version("0.7.65") is True
     assert is_vulnerable_nginx_version("0.7.66") is False
 
-    client = FakeClient({
-        "/": FakeResponse(200, "ok", {"Server": "nginx/0.8.39", "Content-Type": "text/html"}),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(200, "ok", {"Server": "nginx/0.8.39", "Content-Type": "text/html"}),
+        }
+    )
     findings = scan_nginx_legacy_source_disclosure(client, BASE)
     assert any(f.title == "Legacy nginx version exposed" for f in findings)
 
 
 def test_axis2_fingerprint_detection():
-    client = FakeClient({
-        "/axis2/services/listServices": FakeResponse(200, "Apache Axis2 Available services listServices", {"Content-Type": "text/html"}),
-    })
+    client = FakeClient(
+        {
+            "/axis2/services/listServices": FakeResponse(
+                200, "Apache Axis2 Available services listServices", {"Content-Type": "text/html"}
+            ),
+        }
+    )
 
     findings = scan_legacy_framework_exposure(client, BASE)
 
@@ -130,9 +146,11 @@ def test_axis2_fingerprint_detection():
 
 
 def test_cisco_asa_fingerprint_detection():
-    client = FakeClient({
-        "/": FakeResponse(200, "Cisco SSL VPN WebVPN +CSCOE+", {"Content-Type": "text/html"}),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(200, "Cisco SSL VPN WebVPN +CSCOE+", {"Content-Type": "text/html"}),
+        }
+    )
 
     findings = scan_legacy_framework_exposure(client, BASE)
 
@@ -141,9 +159,11 @@ def test_cisco_asa_fingerprint_detection():
 
 def test_backup_false_positive_homepage_response_not_reported():
     homepage = FakeResponse(200, "<html><title>Home</title><body>Welcome</body></html>", {"Content-Type": "text/html"})
-    client = FakeClient({
-        "/backup.zip": FakeResponse(200, homepage.text, homepage.headers),
-    })
+    client = FakeClient(
+        {
+            "/backup.zip": FakeResponse(200, homepage.text, homepage.headers),
+        }
+    )
 
     findings = scan_backup_exposure(client, BASE, homepage_response=homepage, paths=["/backup.zip"])
 

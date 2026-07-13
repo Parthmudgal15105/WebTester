@@ -45,21 +45,23 @@ def _scan_api_docs(client, base_url, baseline_404):
         if not evidence:
             continue
 
-        findings.append(Finding(
-            title=f"API documentation exposed: {path}",
-            severity="Medium",
-            category="API Security",
-            description="Public API documentation or GraphQL tooling was confirmed.",
-            evidence=evidence,
-            recommendation="Protect production API docs/tooling behind authentication or IP allowlists.",
-            url=url,
-            confidence="High",
-            status="confirmed",
-            response_type=classification["type"],
-            false_positive_risk="Low",
-            cwe_id="CWE-200",
-            owasp_category="A05:2021 Security Misconfiguration",
-        ))
+        findings.append(
+            Finding(
+                title=f"API documentation exposed: {path}",
+                severity="Medium",
+                category="API Security",
+                description="Public API documentation or GraphQL tooling was confirmed.",
+                evidence=evidence,
+                recommendation="Protect production API docs/tooling behind authentication or IP allowlists.",
+                url=url,
+                confidence="High",
+                status="confirmed",
+                response_type=classification["type"],
+                false_positive_risk="Low",
+                cwe_id="CWE-200",
+                owasp_category="A05:2021 Security Misconfiguration",
+            )
+        )
 
     return findings
 
@@ -84,21 +86,23 @@ def _scan_graphql_introspection(client, base_url, baseline_404):
             continue
 
         if isinstance(data, dict) and "__schema" in json.dumps(data):
-            findings.append(Finding(
-                title=f"GraphQL introspection enabled: {path}",
-                severity="Medium",
-                category="API Security",
-                description="GraphQL introspection reveals the API schema.",
-                evidence=f"GraphQL introspection returned __schema data\nStatus: {res.status_code}\nContent-Type: {classification['content_type']}",
-                recommendation="Disable introspection in production unless explicitly required.",
-                url=url,
-                confidence="High",
-                status="confirmed",
-                response_type=classification["type"],
-                false_positive_risk="Low",
-                cwe_id="CWE-200",
-                owasp_category="A05:2021 Security Misconfiguration",
-            ))
+            findings.append(
+                Finding(
+                    title=f"GraphQL introspection enabled: {path}",
+                    severity="Medium",
+                    category="API Security",
+                    description="GraphQL introspection reveals the API schema.",
+                    evidence=f"GraphQL introspection returned __schema data\nStatus: {res.status_code}\nContent-Type: {classification['content_type']}",
+                    recommendation="Disable introspection in production unless explicitly required.",
+                    url=url,
+                    confidence="High",
+                    status="confirmed",
+                    response_type=classification["type"],
+                    false_positive_risk="Low",
+                    cwe_id="CWE-200",
+                    owasp_category="A05:2021 Security Misconfiguration",
+                )
+            )
 
     return findings
 
@@ -121,21 +125,23 @@ def _scan_method_tampering(client, base_url, endpoints, baseline_404):
         if classification["type"] in {ResponseType.SOFT_404, ResponseType.SPA_FALLBACK, ResponseType.LOGIN_PAGE}:
             continue
 
-        findings.append(Finding(
-            title=f"State-changing methods advertised on {endpoint}",
-            severity="Low",
-            category="API Security",
-            description="The endpoint advertises state-changing HTTP methods. This scanner did not execute them.",
-            evidence=f"OPTIONS Allow header: {allowed}\nAdvertised methods: {advertised}",
-            recommendation="Allow only intended HTTP methods per endpoint and require authentication/authorization for state changes.",
-            url=url,
-            confidence="Medium",
-            status="suspected",
-            response_type=classification["type"],
-            manual_verification_required=True,
-            false_positive_risk="Medium",
-            cwe_id="CWE-749",
-        ))
+        findings.append(
+            Finding(
+                title=f"State-changing methods advertised on {endpoint}",
+                severity="Low",
+                category="API Security",
+                description="The endpoint advertises state-changing HTTP methods. This scanner did not execute them.",
+                evidence=f"OPTIONS Allow header: {allowed}\nAdvertised methods: {advertised}",
+                recommendation="Allow only intended HTTP methods per endpoint and require authentication/authorization for state changes.",
+                url=url,
+                confidence="Medium",
+                status="suspected",
+                response_type=classification["type"],
+                manual_verification_required=True,
+                false_positive_risk="Medium",
+                cwe_id="CWE-749",
+            )
+        )
 
     return findings
 
@@ -161,21 +167,23 @@ def _scan_excessive_data(client, base_url, endpoints, baseline_404):
 
         found = sorted(_find_json_keys(data, sensitive_fields))
         if found:
-            findings.append(Finding(
-                title=f"Excessive data exposure: {endpoint}",
-                severity="High",
-                category="API Security",
-                description="JSON response contains sensitive-looking field names.",
-                evidence=f"Fields found: {found}\nStatus: {res.status_code}\nContent-Type: {classification['content_type']}",
-                recommendation="Filter response data. Never return passwords, hashes, tokens, or secrets.",
-                url=url,
-                confidence="High",
-                status="confirmed",
-                response_type=classification["type"],
-                false_positive_risk="Low",
-                cwe_id="CWE-200",
-                owasp_category="A01:2021 Broken Access Control",
-            ))
+            findings.append(
+                Finding(
+                    title=f"Excessive data exposure: {endpoint}",
+                    severity="High",
+                    category="API Security",
+                    description="JSON response contains sensitive-looking field names.",
+                    evidence=f"Fields found: {found}\nStatus: {res.status_code}\nContent-Type: {classification['content_type']}",
+                    recommendation="Filter response data. Never return passwords, hashes, tokens, or secrets.",
+                    url=url,
+                    confidence="High",
+                    status="confirmed",
+                    response_type=classification["type"],
+                    false_positive_risk="Low",
+                    cwe_id="CWE-200",
+                    owasp_category="A01:2021 Broken Access Control",
+                )
+            )
 
     return findings
 
@@ -199,7 +207,11 @@ def _api_doc_evidence(path, response, classification):
         return ""
 
     if path == "/api/docs":
-        markers = [m for m in ("api documentation", "openapi", "swagger", "redoc", "endpoint", "request body", "response schema") if m in text_lower]
+        markers = [
+            m
+            for m in ("api documentation", "openapi", "swagger", "redoc", "endpoint", "request body", "response schema")
+            if m in text_lower
+        ]
         if len(markers) >= 2:
             return f"Actual API documentation markers found: {markers}\nStatus: {response.status_code}\nContent-Type: {classification['content_type']}"
         return ""

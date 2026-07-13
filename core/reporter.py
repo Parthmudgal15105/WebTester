@@ -8,35 +8,68 @@ from pathlib import Path
 from datetime import datetime
 from html import escape
 from xml.etree.ElementTree import Element, SubElement, ElementTree
+from typing import Any
 from colorama import Fore, Style
-from core.evidence_store import redact_evidence, redacted_finding_dict
+from core.evidence_store import redact_evidence, redacted_finding_dict, redact_structure, redact_url
 from core.metasploit_mapper import build_metasploit_risk_summary, collect_metasploit_matches
 from core.severity_engine import finalize_findings
 from core.utils import severity_color
+from core.version import __version__
+from core.report_schema import REPORT_SCHEMA_VERSION
+
+
+def _report_findings(findings):
+    """Finalize legacy direct-reporter input while preserving engine-finalized results."""
+    items = list(findings or [])
+    if items and all((getattr(item, "metadata", {}) or {}).get("fingerprint_version") == "1" for item in items):
+        return items
+    return finalize_findings(items)
 
 
 def save_json_report(findings, output_path="reports/report.json", discovered_targets=None, scan_metadata=None):
     """Save findings as a structured JSON report."""
     Path("reports").mkdir(exist_ok=True)
-    findings = finalize_findings(findings)
+    findings = _report_findings(findings)
     summary = _build_summary(findings)
     metasploit_summary = build_metasploit_risk_summary(findings)
-    scan_metadata = scan_metadata or {}
+    scan_metadata = redact_structure(scan_metadata or {})
+    section_keys = {
+        "authorization_matrix",
+        "assumptions",
+        "scan_errors",
+        "blocked_requests",
+        "scanner_executions",
+        "skipped_scanners",
+        "policy",
+        "retest",
+        "baseline_fingerprints",
+    }
+    meta_metadata = {key: value for key, value in scan_metadata.items() if key not in section_keys}
 
     report = {
+        "schema_version": REPORT_SCHEMA_VERSION,
         "meta": {
             "tool": "WebTester",
-            "version": "2.0.0",
+            "version": __version__,
+            "report_schema_version": REPORT_SCHEMA_VERSION,
             "generated_at": datetime.utcnow().isoformat(),
             "total_findings": len(findings),
             "total_vulnerabilities": summary.get("total_vulnerabilities", 0),
-            **scan_metadata,
+            **meta_metadata,
         },
         "summary": summary,
         "metasploit_risk_summary": metasploit_summary,
         "matched_metasploit_modules": collect_metasploit_matches(findings),
         "discovered_targets": _serialize_discovered_targets(discovered_targets),
         "authorization_matrix": scan_metadata.get("authorization_matrix", []),
+        "assumptions": scan_metadata.get("assumptions", []),
+        "scan_errors": scan_metadata.get("scan_errors", []),
+        "blocked_requests": scan_metadata.get("blocked_requests", []),
+        "scanner_executions": scan_metadata.get("scanner_executions", []),
+        "skipped_scanners": scan_metadata.get("skipped_scanners", []),
+        "policy": scan_metadata.get("policy", {}),
+        "retest": scan_metadata.get("retest", {}),
+        "baseline_fingerprints": scan_metadata.get("baseline_fingerprints", {}),
         "findings": [redacted_finding_dict(f) for f in findings],
     }
 
@@ -49,12 +82,12 @@ def save_json_report(findings, output_path="reports/report.json", discovered_tar
 def save_html_report(findings, output_path="reports/report.html", discovered_targets=None, scan_metadata=None):
     """Generate a styled HTML security report."""
     Path("reports").mkdir(exist_ok=True)
-    findings = finalize_findings(findings)
+    findings = _report_findings(findings)
     discovered_targets = _serialize_discovered_targets(discovered_targets)
 
     summary = _build_summary(findings)
     metasploit_summary = build_metasploit_risk_summary(findings)
-    scan_metadata = scan_metadata or {}
+    scan_metadata = redact_structure(scan_metadata or {})
     generated_at = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
 
     severity_colors = {
@@ -69,10 +102,19 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
     for f in sorted(findings, key=lambda x: x.severity_rank()):
         color = severity_colors.get(f.severity, "#6b7280")
         cwe = f"<span class='tag'>CWE: {escape(f.cwe_id)}</span>" if f.cwe_id else ""
-        owasp = f"<span class='tag'>OWASP: {escape(f.owasp_top10 or f.owasp_category or '')}</span>" if (f.owasp_top10 or f.owasp_category) else ""
+        owasp = (
+            f"<span class='tag'>OWASP: {escape(f.owasp_top10 or f.owasp_category or '')}</span>"
+            if (f.owasp_top10 or f.owasp_category)
+            else ""
+        )
         api = f"<span class='tag'>API: {escape(f.owasp_api)}</span>" if f.owasp_api else ""
         asvs = f"<span class='tag'>ASVS: {escape(f.asvs_control)}</span>" if f.asvs_control else ""
-        url_line = f"<p class='url'><strong>URL:</strong> <a href='{escape(f.url)}'>{escape(f.url)}</a></p>" if f.url else ""
+        safe_url = redact_url(f.url)
+        url_line = (
+            f"<p class='url'><strong>URL:</strong> <a href='{escape(safe_url)}'>{escape(safe_url)}</a></p>"
+            if safe_url
+            else ""
+        )
         location = _finding_location(f)
         location_line = f"<p><strong>Location:</strong> {escape(location)}</p>" if location else ""
         response_type = f"<span class='tag'>Response: {escape(f.response_type)}</span>" if f.response_type else ""
@@ -92,7 +134,7 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
                 {cwe}{owasp}{api}{asvs}{response_type}{scanner}{auth}
             </div>
             <div class="finding-body">
-                <p><strong>Status:</strong> {escape(f.status)} &bull; <strong>Confidence:</strong> {escape(f.confidence)} &bull; <strong>Score:</strong> {escape(str(getattr(f, 'cvss_score', 0.0)))} &bull; <strong>Authenticated:</strong> {'Yes' if getattr(f, 'authenticated', False) else 'No'} &bull; <strong>Verified:</strong> {verified} &bull; <strong>Safe check:</strong> {safe_check} &bull; <strong>Manual verification:</strong> {manual}</p>
+                <p><strong>Status:</strong> {escape(f.status)} &bull; <strong>Confidence:</strong> {escape(f.confidence)} &bull; <strong>Score:</strong> {escape(str(getattr(f, "cvss_score", 0.0)))} &bull; <strong>Authenticated:</strong> {"Yes" if getattr(f, "authenticated", False) else "No"} &bull; <strong>Verified:</strong> {verified} &bull; <strong>Safe check:</strong> {safe_check} &bull; <strong>Manual verification:</strong> {manual}</p>
                 <p><strong>Category:</strong> {escape(f.category)}</p>
                 <p><strong>Description:</strong> {escape(f.description)}</p>
                 {url_line}
@@ -108,7 +150,7 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
     if scan_metadata:
         rows = ""
         for key, value in scan_metadata.items():
-            if key == "authorization_matrix":
+            if key in {"authorization_matrix", "assumptions", "scan_errors", "blocked_requests"}:
                 continue
             rows += f"<tr><td>{escape(str(key))}</td><td>{escape(json.dumps(value) if isinstance(value, (dict, list)) else str(value))}</td></tr>"
         if rows:
@@ -122,6 +164,21 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
             """
 
     authorization_matrix_html = _authorization_matrix_html(scan_metadata.get("authorization_matrix", []))
+    assumptions_html = _record_section_html(
+        "Manual Test Plans / Unverified Hypotheses",
+        scan_metadata.get("assumptions", []),
+        "These operator-supplied assumptions are not observed findings and are excluded from CI policy.",
+    )
+    scan_errors_html = _record_section_html(
+        "Scanner Errors",
+        scan_metadata.get("scan_errors", []),
+        "Operational failures are reported separately and do not represent vulnerabilities.",
+    )
+    blocked_requests_html = _record_section_html(
+        "Blocked Requests",
+        scan_metadata.get("blocked_requests", []),
+        "The local safety policy prevented these requests before they could leave the authorized boundary.",
+    )
     metasploit_risk_summary_html = _metasploit_risk_summary_html(metasploit_summary)
     metasploit_risk_html = _metasploit_risk_mapper_html(scan_metadata.get("metasploit_risk_mapper"))
 
@@ -135,7 +192,7 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
                 <td>{escape(target.get("type", ""))}</td>
                 <td><a href="{escape(target.get("url", ""))}">{escape(target.get("url", ""))}</a></td>
                 <td>{escape(target.get("source", ""))}</td>
-                <td>{'Yes' if target.get("in_scope") else 'No'}</td>
+                <td>{"Yes" if target.get("in_scope") else "No"}</td>
                 <td>{escape(target.get("evidence", ""))}</td>
             </tr>
             """
@@ -317,13 +374,16 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
         <div class="summary">{summary_cards}</div>
         <div class="summary">{reliability_cards}</div>
         {metadata_html}
+        {assumptions_html}
+        {scan_errors_html}
+        {blocked_requests_html}
         {authorization_matrix_html}
         {metasploit_risk_summary_html}
         {metasploit_risk_html}
         {discovered_html}
         {findings_html}
         <div class="footer">
-            WebTester v2.0.0 &mdash; Report-only, non-destructive scanning
+            WebTester v{__version__} &mdash; Report-only, non-destructive scanning
         </div>
     </div>
 </body>
@@ -338,74 +398,85 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
 def save_sarif_report(findings, output_path="reports/report.sarif", discovered_targets=None, scan_metadata=None):
     """Save findings in SARIF 2.1.0 for GitHub code scanning style ingestion."""
     Path("reports").mkdir(exist_ok=True)
-    findings = finalize_findings(findings)
-    rules = {}
+    findings = _report_findings(findings)
+    scan_metadata = redact_structure(scan_metadata or {})
+    rules: dict[str, dict[str, Any]] = {}
     results = []
     for finding in findings:
         rule_id = finding.cwe_id or finding.scanner or finding.category.replace(" ", "_")
-        rules.setdefault(rule_id, {
-            "id": rule_id,
-            "name": finding.category,
-            "shortDescription": {"text": finding.title[:120]},
-            "fullDescription": {"text": finding.description},
-            "help": {"text": finding.recommendation},
-            "properties": {
-                "severity": finding.severity,
-                "confidence": finding.confidence,
-                "owasp": finding.owasp_category,
-                "owasp_top10": finding.owasp_top10,
-                "owasp_api": finding.owasp_api,
-                "owasp_llm": finding.owasp_llm,
-                "asvs": finding.asvs_control,
-                "cvss_like_score": finding.cvss_score,
+        rules.setdefault(
+            rule_id,
+            {
+                "id": rule_id,
+                "name": finding.category,
+                "shortDescription": {"text": finding.title[:120]},
+                "fullDescription": {"text": finding.description},
+                "help": {"text": finding.recommendation},
+                "properties": {
+                    "severity": finding.severity,
+                    "confidence": finding.confidence,
+                    "owasp": finding.owasp_category,
+                    "owasp_top10": finding.owasp_top10,
+                    "owasp_api": finding.owasp_api,
+                    "owasp_llm": finding.owasp_llm,
+                    "asvs": finding.asvs_control,
+                    "cvss_like_score": finding.cvss_score,
+                },
             },
-        })
+        )
         location = {
             "physicalLocation": {
-                "artifactLocation": {"uri": finding.url or "webtester://finding"},
+                "artifactLocation": {"uri": redact_url(finding.url) or "webtester://finding"},
             }
         }
-        results.append({
-            "ruleId": rule_id,
-            "level": _sarif_level(finding.severity),
-            "message": {"text": redact_evidence(finding.evidence, max_length=500)},
-            "locations": [location],
-            "properties": {
-                "status": finding.status,
-                "confidence": finding.confidence,
-                "response_type": finding.response_type,
-                "auth_profile": finding.auth_profile,
-                "authenticated": finding.authenticated,
-                "retest_status": finding.retest_status,
-                "metasploit_matches": getattr(finding, "metasploit_matches", []) or [],
-                "metasploit_mapping": getattr(finding, "metasploit_mapping", {}) or {},
-            },
-        })
+        results.append(
+            {
+                "ruleId": rule_id,
+                "level": _sarif_level(finding.severity),
+                "message": {"text": redact_evidence(finding.evidence, max_length=500)},
+                "locations": [location],
+                "properties": {
+                    "status": finding.status,
+                    "confidence": finding.confidence,
+                    "response_type": finding.response_type,
+                    "auth_profile": finding.auth_profile,
+                    "authenticated": finding.authenticated,
+                    "retest_status": finding.retest_status,
+                    "metasploit_matches": getattr(finding, "metasploit_matches", []) or [],
+                    "metasploit_mapping": getattr(finding, "metasploit_mapping", {}) or {},
+                },
+            }
+        )
 
     report = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
-        "runs": [{
-            "tool": {
-                "driver": {
-                    "name": "WebTester",
-                    "semanticVersion": "2.0.0",
-                    "rules": list(rules.values()),
-                }
-            },
-            "invocations": [{"executionSuccessful": True, "properties": scan_metadata or {}}],
-            "results": results,
-        }],
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "WebTester",
+                        "semanticVersion": __version__,
+                        "rules": list(rules.values()),
+                    }
+                },
+                "invocations": [{"executionSuccessful": True, "properties": scan_metadata or {}}],
+                "results": results,
+            }
+        ],
     }
     with open(output_path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
     return output_path
 
 
-def save_markdown_summary(findings, output_path="reports/executive_summary.md", discovered_targets=None, scan_metadata=None):
+def save_markdown_summary(
+    findings, output_path="reports/executive_summary.md", discovered_targets=None, scan_metadata=None
+):
     """Save a concise Markdown executive summary."""
     Path("reports").mkdir(exist_ok=True)
-    findings = finalize_findings(findings)
+    findings = _report_findings(findings)
+    scan_metadata = redact_structure(scan_metadata or {})
     summary = _build_summary(findings)
     metasploit_summary = build_metasploit_risk_summary(findings)
     lines = [
@@ -420,16 +491,18 @@ def save_markdown_summary(findings, output_path="reports/executive_summary.md", 
     ]
     for severity in ["Critical", "High", "Medium", "Low", "Info"]:
         lines.append(f"- {severity}: {summary.get(severity, 0)}")
-    lines.extend([
-        "",
-        "## Metasploit Risk Summary",
-        "",
-        f"- Total matched modules: {metasploit_summary.get('total_matched_modules', 0)}",
-        f"- Safe scanner modules: {metasploit_summary.get('safe_scanner_modules', 0)}",
-        f"- Risk-only exploit modules: {metasploit_summary.get('risk_only_exploit_modules', 0)}",
-        f"- High-probability matches: {metasploit_summary.get('high_probability_matches', 0)}",
-        f"- Modules requiring manual verification: {metasploit_summary.get('modules_requiring_manual_verification', 0)}",
-    ])
+    lines.extend(
+        [
+            "",
+            "## Metasploit Risk Summary",
+            "",
+            f"- Total matched modules: {metasploit_summary.get('total_matched_modules', 0)}",
+            f"- Safe scanner modules: {metasploit_summary.get('safe_scanner_modules', 0)}",
+            f"- Risk-only exploit modules: {metasploit_summary.get('risk_only_exploit_modules', 0)}",
+            f"- High-probability matches: {metasploit_summary.get('high_probability_matches', 0)}",
+            f"- Modules requiring manual verification: {metasploit_summary.get('modules_requiring_manual_verification', 0)}",
+        ]
+    )
     lines.extend(["", "## Top Findings", ""])
     for finding in sorted(findings, key=lambda f: f.severity_rank())[:15]:
         if finding.severity == "Info":
@@ -474,41 +547,69 @@ def save_markdown_summary(findings, output_path="reports/executive_summary.md", 
 def save_csv_report(findings, output_path="reports/report.csv", discovered_targets=None, scan_metadata=None):
     """Save a flat CSV report for spreadsheet triage."""
     Path("reports").mkdir(exist_ok=True)
-    findings = finalize_findings(findings)
+    findings = _report_findings(findings)
     fields = [
-        "severity", "cvss_score", "status", "confidence", "workflow_status",
-        "retest_status", "title", "url", "scanner", "cwe_id", "owasp_top10",
-        "owasp_api", "owasp_llm", "asvs_control", "risk_category",
-        "fix_owner", "fix_deadline", "auth_profile", "authenticated",
+        "severity",
+        "cvss_score",
+        "status",
+        "confidence",
+        "workflow_status",
+        "retest_status",
+        "title",
+        "url",
+        "scanner",
+        "cwe_id",
+        "owasp_top10",
+        "owasp_api",
+        "owasp_llm",
+        "asvs_control",
+        "risk_category",
+        "fix_owner",
+        "fix_deadline",
+        "auth_profile",
+        "authenticated",
     ]
     with open(output_path, "w", encoding="utf-8", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         for finding in findings:
-            writer.writerow({field: getattr(finding, field, "") for field in fields})
+            row = {field: getattr(finding, field, "") for field in fields}
+            row["url"] = redact_url(row.get("url"))
+            writer.writerow(row)
     return output_path
 
 
 def save_junit_report(findings, output_path="reports/report.junit.xml", discovered_targets=None, scan_metadata=None):
     """Save JUnit XML where confirmed High/Critical findings fail tests."""
     Path("reports").mkdir(exist_ok=True)
-    findings = finalize_findings(findings)
+    findings = _report_findings(findings)
     failures = [f for f in findings if f.severity in {"Critical", "High"} and f.status == "confirmed"]
-    suite = Element("testsuite", {
-        "name": "WebTester",
-        "tests": str(len(findings)),
-        "failures": str(len(failures)),
-    })
+    suite = Element(
+        "testsuite",
+        {
+            "name": "WebTester",
+            "tests": str(len(findings)),
+            "failures": str(len(failures)),
+        },
+    )
     for finding in findings:
-        case = SubElement(suite, "testcase", {
-            "classname": finding.scanner or finding.category,
-            "name": finding.title[:200],
-        })
+        case = SubElement(
+            suite,
+            "testcase",
+            {
+                "classname": finding.scanner or finding.category,
+                "name": finding.title[:200],
+            },
+        )
         if finding in failures:
-            failure = SubElement(case, "failure", {
-                "message": f"{finding.severity} confirmed finding",
-                "type": finding.cwe_id or "security",
-            })
+            failure = SubElement(
+                case,
+                "failure",
+                {
+                    "message": f"{finding.severity} confirmed finding",
+                    "type": finding.cwe_id or "security",
+                },
+            )
             failure.text = redact_evidence(finding.evidence, max_length=1200)
     ElementTree(suite).write(output_path, encoding="utf-8", xml_declaration=True)
     return output_path
@@ -516,7 +617,7 @@ def save_junit_report(findings, output_path="reports/report.junit.xml", discover
 
 def print_summary(findings):
     """Print a colored terminal summary of all findings."""
-    findings = finalize_findings(findings)
+    findings = _report_findings(findings)
     counts = _build_summary(findings)
 
     print(f"\n{Fore.CYAN}{'=' * 60}{Style.RESET_ALL}")
@@ -527,7 +628,9 @@ def print_summary(findings):
         count = counts.get(severity, 0)
         color = severity_color(severity)
         bar = "#" * count + "." * max(0, 20 - count)
-        print(f"  {color}{severity:>10}{Style.RESET_ALL}: {color}{count:>3}{Style.RESET_ALL}  {color}{bar}{Style.RESET_ALL}")
+        print(
+            f"  {color}{severity:>10}{Style.RESET_ALL}: {color}{count:>3}{Style.RESET_ALL}  {color}{bar}{Style.RESET_ALL}"
+        )
 
     print(f"\n  {Fore.WHITE}Confirmed Critical:{Style.RESET_ALL} {counts.get('confirmed_critical', 0)}")
     print(f"  {Fore.WHITE}Confirmed High:{Style.RESET_ALL}     {counts.get('confirmed_high', 0)}")
@@ -545,17 +648,23 @@ def print_summary(findings):
     for finding in sorted_findings:
         color = severity_color(finding.severity)
         print(f"\n  {color}[{finding.severity:>8}]{Style.RESET_ALL} {finding.title}")
-        print(f"           {Fore.WHITE}Status:{Style.RESET_ALL} {finding.status} | Confidence: {finding.confidence} | Score: {getattr(finding, 'cvss_score', 0.0)}")
+        print(
+            f"           {Fore.WHITE}Status:{Style.RESET_ALL} {finding.status} | Confidence: {finding.confidence} | Score: {getattr(finding, 'cvss_score', 0.0)}"
+        )
         if finding.url:
-            print(f"           {Fore.BLUE}URL:{Style.RESET_ALL} {finding.url}")
+            print(f"           {Fore.BLUE}URL:{Style.RESET_ALL} {redact_url(finding.url)}")
         location = _finding_location(finding)
         if location:
             print(f"           {Fore.BLUE}Location:{Style.RESET_ALL} {location}")
         if finding.response_type:
             print(f"           {Fore.WHITE}Response:{Style.RESET_ALL} {finding.response_type}")
         if getattr(finding, "scanner", None):
-            print(f"           {Fore.WHITE}Scanner:{Style.RESET_ALL} {finding.scanner} | Safe check: {getattr(finding, 'safe_check', True)}")
-        print(f"           {Fore.WHITE}Auth:{Style.RESET_ALL} {getattr(finding, 'auth_profile', 'anonymous')} | Authenticated: {getattr(finding, 'authenticated', False)}")
+            print(
+                f"           {Fore.WHITE}Scanner:{Style.RESET_ALL} {finding.scanner} | Safe check: {getattr(finding, 'safe_check', True)}"
+            )
+        print(
+            f"           {Fore.WHITE}Auth:{Style.RESET_ALL} {getattr(finding, 'auth_profile', 'anonymous')} | Authenticated: {getattr(finding, 'authenticated', False)}"
+        )
         if finding.cwe_id:
             print(f"           {Fore.MAGENTA}CWE:{Style.RESET_ALL} {finding.cwe_id}")
         print(f"           {Fore.GREEN}Fix:{Style.RESET_ALL} {finding.recommendation}")
@@ -622,8 +731,8 @@ def _serialize_discovered_targets(discovered_targets):
         else:
             data = dict(target)
             data["evidence"] = redact_evidence(data.get("evidence", ""), max_length=500)
-        serialized.append(data)
-        
+        serialized.append(redact_structure(data))
+
     confidence_order = {"High": 0, "Medium": 1, "Low": 2}
     serialized.sort(key=lambda t: confidence_order.get(t.get("confidence", "Medium"), 99))
     return serialized
@@ -666,6 +775,32 @@ def _authorization_matrix_html(matrix_rows):
             <tbody>{rows}</tbody>
         </table>
     </div>
+    """
+
+
+def _record_section_html(title, records, description):
+    if not records:
+        return ""
+    rows = ""
+    for record in records:
+        safe_record = json.loads(redact_evidence(json.dumps(record, default=str), max_length=4000))
+        label = (
+            safe_record.get("title")
+            or safe_record.get("scanner_name")
+            or safe_record.get("method")
+            or safe_record.get("assumption_id")
+            or "Record"
+        )
+        rows += (
+            "<tr>"
+            f"<td>{escape(str(label))}</td>"
+            f"<td><code>{escape(json.dumps(safe_record, sort_keys=True))}</code></td>"
+            "</tr>"
+        )
+    return f"""
+    <h2>{escape(title)}</h2>
+    <p>{escape(description)}</p>
+    <div class="table-wrap"><table><tbody>{rows}</tbody></table></div>
     """
 
 

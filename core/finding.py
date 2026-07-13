@@ -4,6 +4,7 @@ Finding model and final report validation gates.
 
 from dataclasses import dataclass, asdict, field
 from datetime import datetime
+import re
 from typing import Any, Dict, List, Optional
 
 from core.response_classifier import ResponseType, is_html_fallback_type
@@ -107,6 +108,12 @@ def validate_finding(finding):
         finding.manual_verification_required = False
         return _apply_verified_state(finding)
 
+    if status_only and finding.status == "confirmed":
+        finding.status = "suspected"
+        finding.manual_verification_required = True
+        finding.false_positive_risk = "High"
+        finding.confidence = "Low"
+
     if finding.severity == "Critical":
         if finding.status != "confirmed" or finding.confidence != "High" or status_only:
             finding.severity = "High" if not status_only else "Medium"
@@ -121,15 +128,18 @@ def validate_finding(finding):
         finding.false_positive_risk = "High"
 
     admin_login_observation = response_type == ResponseType.LOGIN_PAGE and "admin interface" in title_lower
-    confirming_html_evidence = any(marker in evidence_lower for marker in (
-        "matched file signature",
-        "swagger ui",
-        "actual api documentation",
-        "valid openapi",
-        "graphql-specific",
-        "admin-specific",
-        "debug markers",
-    ))
+    confirming_html_evidence = any(
+        marker in evidence_lower
+        for marker in (
+            "matched file signature",
+            "swagger ui",
+            "actual api documentation",
+            "valid openapi",
+            "graphql-specific",
+            "admin-specific",
+            "debug markers",
+        )
+    )
 
     # Only apply HTML-fallback suppression to scanners that check API/auth endpoints,
     # not to header/cookie/CORS/JS checks that parse the HTML response directly.
@@ -181,19 +191,23 @@ def validate_findings(findings):
 
 
 def _is_status_only_evidence(evidence_lower):
-    compact = evidence_lower.replace(" ", "")
-    return bool(compact) and compact.startswith("status:") and "\n" not in evidence_lower and "," not in evidence_lower
+    lines = [line.strip() for line in evidence_lower.splitlines() if line.strip()]
+    if not lines:
+        return False
+    status_patterns = (
+        r"^(?:http\s*)?status(?:_code)?\s*[:=]\s*\d{3}$",
+        r"^http\s+\d{3}$",
+        r"^content-type\s*:\s*[^;\s]+(?:;.*)?$",
+        r"^response type\s*:\s*[a-z0-9_-]+$",
+    )
+    return all(any(re.fullmatch(pattern, line) for pattern in status_patterns) for line in lines)
 
 
 def _is_auth_or_api_finding(category_lower, title_lower):
     # Only suppress findings that are genuinely about API authentication endpoints,
     # not header/CORS/secrets scanners that happen to mention "auth" in their title.
-    return (
-        "authentication" in category_lower
-        and "api" in category_lower
-    ) or (
-        "auth" in title_lower
-        and "api" in title_lower
+    return ("authentication" in category_lower and "api" in category_lower) or (
+        "auth" in title_lower and "api" in title_lower
     )
 
 

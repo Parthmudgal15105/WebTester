@@ -26,62 +26,79 @@ def scan_wordpress(client, base_url):
     if not detection["detected"]:
         return findings
 
-    findings.append(Finding(
-        title="WordPress installation detected",
-        severity="Info", category="CMS Detection",
-        description="The website appears to run WordPress.",
-        evidence=f"Matched indicators: {detection['indicators']}\nVersion hints: {detection['versions']}",
-        recommendation="Keep WordPress and plugins updated. Use security plugins.",
-        url=base_url,
-        confidence="High" if len(detection["indicators"]) >= 2 else "Medium",
-        status="informational",
-        scanner="wordpress",
-        safe_check=True,
-    ))
+    findings.append(
+        Finding(
+            title="WordPress installation detected",
+            severity="Info",
+            category="CMS Detection",
+            description="The website appears to run WordPress.",
+            evidence=f"Matched indicators: {detection['indicators']}\nVersion hints: {detection['versions']}",
+            recommendation="Keep WordPress and plugins updated. Use security plugins.",
+            url=base_url,
+            confidence="High" if len(detection["indicators"]) >= 2 else "Medium",
+            status="informational",
+            scanner="wordpress",
+            safe_check=True,
+        )
+    )
 
     # Check wp-login
     login = client.request("GET", urljoin(base_url, "/wp-login.php"))
     if login and login.status_code == 200:
-        findings.append(Finding(
-            title="WordPress login page accessible",
-            severity="Low", category="CMS Security",
-            description="Default WP login page is publicly accessible.",
-            evidence="wp-login.php returned 200",
-            recommendation="Hide or rename the login page. Use 2FA and limit login attempts.",
-            url=urljoin(base_url, "/wp-login.php"),
-            scanner="wordpress",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="WordPress login page accessible",
+                severity="Low",
+                category="CMS Security",
+                description="Default WP login page is publicly accessible.",
+                evidence="wp-login.php returned 200",
+                recommendation="Hide or rename the login page. Use 2FA and limit login attempts.",
+                url=urljoin(base_url, "/wp-login.php"),
+                scanner="wordpress",
+                safe_check=True,
+            )
+        )
 
     # Check xmlrpc
-    xmlrpc = client.request("POST", urljoin(base_url, "/xmlrpc.php"),
-                            data="<?xml version='1.0'?><methodCall><methodName>system.listMethods</methodName></methodCall>",
-                            headers={"Content-Type": "text/xml"})
+    xmlrpc = client.request(
+        "POST",
+        urljoin(base_url, "/xmlrpc.php"),
+        data="<?xml version='1.0'?><methodCall><methodName>system.listMethods</methodName></methodCall>",
+        headers={"Content-Type": "text/xml"},
+    )
     if xmlrpc and xmlrpc.status_code == 200 and "methodResponse" in xmlrpc.text:
-        findings.append(Finding(
-            title="WordPress XML-RPC enabled",
-            severity="Medium", category="CMS Security",
-            description="XML-RPC is enabled, which can be used for brute-force and DDoS amplification.",
-            evidence="system.listMethods returned valid response",
-            recommendation="Disable XML-RPC if not needed. Use wp-disable-xmlrpc plugin.",
-            url=urljoin(base_url, "/xmlrpc.php"), cwe_id="CWE-749",
-            scanner="wordpress",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="WordPress XML-RPC enabled",
+                severity="Medium",
+                category="CMS Security",
+                description="XML-RPC is enabled, which can be used for brute-force and DDoS amplification.",
+                evidence="system.listMethods returned valid response",
+                recommendation="Disable XML-RPC if not needed. Use wp-disable-xmlrpc plugin.",
+                url=urljoin(base_url, "/xmlrpc.php"),
+                cwe_id="CWE-749",
+                scanner="wordpress",
+                safe_check=True,
+            )
+        )
 
     # Check wp-json
     wpjson = client.request("GET", urljoin(base_url, "/wp-json/wp/v2/users"))
     if wpjson and wpjson.status_code == 200 and "slug" in wpjson.text:
-        findings.append(Finding(
-            title="WordPress user enumeration via REST API",
-            severity="Medium", category="CMS Security",
-            description="The WP REST API exposes user information including usernames.",
-            evidence="wp-json/wp/v2/users returned user data",
-            recommendation="Restrict the WP REST API. Disable user enumeration.",
-            url=urljoin(base_url, "/wp-json/wp/v2/users"), cwe_id="CWE-200",
-            scanner="wordpress",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="WordPress user enumeration via REST API",
+                severity="Medium",
+                category="CMS Security",
+                description="The WP REST API exposes user information including usernames.",
+                evidence="wp-json/wp/v2/users returned user data",
+                recommendation="Restrict the WP REST API. Disable user enumeration.",
+                url=urljoin(base_url, "/wp-json/wp/v2/users"),
+                cwe_id="CWE-200",
+                scanner="wordpress",
+                safe_check=True,
+            )
+        )
 
     return findings
 
@@ -114,7 +131,9 @@ def detect_wordpress(client, base_url, homepage_response=None, baseline_404=None
     readme = client.request("GET", urljoin(base_url, "/readme.html"))
     if readme and getattr(readme, "status_code", None) == 200:
         classification = classify_response(readme, baseline_404)
-        if classification["type"] not in {ResponseType.SOFT_404, ResponseType.SPA_FALLBACK} and not is_same_as_homepage(readme, res):
+        if classification["type"] not in {ResponseType.SOFT_404, ResponseType.SPA_FALLBACK} and not is_same_as_homepage(
+            readme, res
+        ):
             version = extract_wordpress_version_from_readme(getattr(readme, "text", "") or "")
             if version:
                 versions.append({"version": version, "source": "readme.html", "confidence": "Medium"})
@@ -137,7 +156,9 @@ def extract_wordpress_versions(text):
     if generator:
         versions.append({"version": generator.group(1).strip(), "source": "generator meta", "confidence": "High"})
 
-    for match in re.finditer(r"""(?i)(?:wp-(?:includes|content)[^"'<>?]+[?&]ver=)([0-9]+\.[0-9]+(?:\.[0-9]+)?)""", text or ""):
+    for match in re.finditer(
+        r"""(?i)(?:wp-(?:includes|content)[^"'<>?]+[?&]ver=)([0-9]+\.[0-9]+(?:\.[0-9]+)?)""", text or ""
+    ):
         versions.append({"version": match.group(1), "source": "asset query parameter", "confidence": "Low"})
 
     return versions
@@ -161,7 +182,9 @@ def detect_plugin(client, base_url, plugin_slug, homepage_response=None, baselin
     if root and getattr(root, "status_code", None) == 200:
         classification = classify_response(root, baseline_404)
         body = getattr(root, "text", "") or ""
-        if classification["type"] not in {ResponseType.SOFT_404, ResponseType.SPA_FALLBACK} and not is_same_as_homepage(root, homepage_response):
+        if classification["type"] not in {ResponseType.SOFT_404, ResponseType.SPA_FALLBACK} and not is_same_as_homepage(
+            root, homepage_response
+        ):
             if plugin_slug.lower() in body.lower() or "index of" in body.lower():
                 indicators.append("plugin directory content")
 
@@ -189,7 +212,11 @@ def fetch_plugin_readme(client, base_url, plugin_slug, baseline_404=None, homepa
         if is_same_as_homepage(res, homepage_response):
             continue
         text = getattr(res, "text", "") or ""
-        if plugin_slug.lower().replace("-", " ") in text.lower() or "stable tag:" in text.lower() or "plugin name:" in text.lower():
+        if (
+            plugin_slug.lower().replace("-", " ") in text.lower()
+            or "stable tag:" in text.lower()
+            or "plugin name:" in text.lower()
+        ):
             return text
     return ""
 

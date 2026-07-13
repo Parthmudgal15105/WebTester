@@ -24,23 +24,25 @@ def scan_nginx_legacy_source_disclosure(client, base_url, homepage_response=None
     if not version or not is_vulnerable_nginx_version(version):
         return []
 
-    return [Finding(
-        title="Legacy nginx version exposed",
-        severity="Medium",
-        confidence="High",
-        category="Outdated Server Version",
-        description="The Server header exposes a legacy nginx version associated with historical source disclosure risk.",
-        evidence=f"Server header: {server}\nDetected nginx version: {version}",
-        recommendation="Upgrade nginx, hide version headers, review source exposure risk, and rotate secrets if source disclosure is suspected.",
-        url=base_url,
-        status="suspected",
-        manual_verification_required=True,
-        false_positive_risk="Medium",
-        cwe_id="CWE-1104",
-        owasp_category="A06:2021 Vulnerable and Outdated Components",
-        scanner="nginx_legacy_source_disclosure",
-        safe_check=True,
-    )]
+    return [
+        Finding(
+            title="Legacy nginx version exposed",
+            severity="Medium",
+            confidence="High",
+            category="Outdated Server Version",
+            description="The Server header exposes a legacy nginx version associated with historical source disclosure risk.",
+            evidence=f"Server header: {server}\nDetected nginx version: {version}",
+            recommendation="Upgrade nginx, hide version headers, review source exposure risk, and rotate secrets if source disclosure is suspected.",
+            url=base_url,
+            status="suspected",
+            manual_verification_required=True,
+            false_positive_risk="Medium",
+            cwe_id="CWE-1104",
+            owasp_category="A06:2021 Vulnerable and Outdated Components",
+            scanner="nginx_legacy_source_disclosure",
+            safe_check=True,
+        )
+    ]
 
 
 def extract_nginx_version(server_header):

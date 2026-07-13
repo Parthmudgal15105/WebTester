@@ -79,13 +79,15 @@ def _match_modules(finding: ObservedFinding, modules: list[dict[str, Any]], max_
 
     scored = []
     for module in modules:
-        haystack = " ".join([
-            str(module.get("module_path", "")),
-            str(module.get("name", "")),
-            str(module.get("description", "")),
-            " ".join(module.get("cves", []) or []),
-            " ".join(service for service in module.get("required_services_ports", []) or []),
-        ]).lower()
+        haystack = " ".join(
+            [
+                str(module.get("module_path", "")),
+                str(module.get("name", "")),
+                str(module.get("description", "")),
+                " ".join(module.get("cves", []) or []),
+                " ".join(service for service in module.get("required_services_ports", []) or []),
+            ]
+        ).lower()
         score = 0
         module_cves = {str(cve).upper() for cve in module.get("cves", []) or []}
         if finding_cves and finding_cves.intersection(module_cves):
@@ -94,7 +96,9 @@ def _match_modules(finding: ObservedFinding, modules: list[dict[str, Any]], max_
             keyword = keyword.lower().strip()
             if keyword and keyword in haystack:
                 score += 1
-        if finding.attack_class == "unsafe_file_upload" and any(term in haystack for term in ("upload", "file", "web shell")):
+        if finding.attack_class == "unsafe_file_upload" and any(
+            term in haystack for term in ("upload", "file", "web shell")
+        ):
             score += 2
         if finding.attack_class == "ssrf" and "ssrf" in haystack:
             score += 4
@@ -130,8 +134,12 @@ def _safe_validation_steps(finding: ObservedFinding, direct_metasploit_match: bo
         "Verify compensating controls with read-only or owned-object tests only.",
     ]
     if direct_metasploit_match:
-        steps.append("Use Metasploit metadata only to identify affected products, CVEs, references, rank, and conceptual check prerequisites.")
-        steps.append("If a module has a check method, model the defensive signal conceptually; do not invoke it outside an explicitly owned lab target.")
+        steps.append(
+            "Use Metasploit metadata only to identify affected products, CVEs, references, rank, and conceptual check prerequisites."
+        )
+        steps.append(
+            "If a module has a check method, model the defensive signal conceptually; do not invoke it outside an explicitly owned lab target."
+        )
     if finding.proof_level == "P2":
         steps.append("Use explicitly provided owned credentials and avoid printing or storing secret values.")
     if finding.attack_class == "idor_bola":
@@ -156,9 +164,4 @@ def _prohibited_steps(finding: ObservedFinding) -> list[str]:
 
 def _keywords_from_text(text: str) -> set[str]:
     stop = {"the", "and", "with", "route", "api", "detected", "client", "side"}
-    return {
-        word
-        for word in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", text or "")
-        if word.lower() not in stop
-    }
-
+    return {word for word in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", text or "") if word.lower() not in stop}

@@ -101,9 +101,7 @@ def build_metasploit_index(
         "module_count": len(modules),
         "module_roots": [root for root, _ in selected_roots],
         "modules": [module.to_dict() for module in modules],
-        "safety_note": (
-            "Metadata-only index. WebTester does not execute Metasploit modules or payloads."
-        ),
+        "safety_note": ("Metadata-only index. WebTester does not execute Metasploit modules or payloads."),
     }
     if output_path:
         output = Path(output_path)
@@ -112,7 +110,9 @@ def build_metasploit_index(
     return index
 
 
-def parse_module_file(path: str | Path, repo_root: str | Path | None = None, module_type: str | None = None) -> MetasploitModuleMetadata:
+def parse_module_file(
+    path: str | Path, repo_root: str | Path | None = None, module_type: str | None = None
+) -> MetasploitModuleMetadata:
     file_path = Path(path)
     text = file_path.read_text(encoding="utf-8", errors="ignore")
     root = Path(repo_root).resolve() if repo_root else file_path.parents[2]
@@ -123,10 +123,12 @@ def parse_module_file(path: str | Path, repo_root: str | Path | None = None, mod
     category = _infer_category(module_path, text, inferred_type)
 
     references = _extract_references(text)
-    cves = sorted(set(
-        [ref["id"] for ref in references if ref.get("type", "").upper() == "CVE"]
-        + [f"CVE-{year}-{num}" for year, num in re.findall(r"CVE[-_ ]?(\d{4})[-_ ]?(\d{4,8})", text, re.IGNORECASE)]
-    ))
+    cves = sorted(
+        set(
+            [ref["id"] for ref in references if ref.get("type", "").upper() == "CVE"]
+            + [f"CVE-{year}-{num}" for year, num in re.findall(r"CVE[-_ ]?(\d{4})[-_ ]?(\d{4,8})", text, re.IGNORECASE)]
+        )
+    )
     options = _extract_default_options(text)
     services = _infer_services_ports(text, module_path, options)
     module_class = _regex_first(CLASS_RE, text)
@@ -169,10 +171,12 @@ def parse_module_text(text: str, module_path: str = "modules/exploits/example.rb
     inferred_type = _infer_module_type(module_path)
     category = _infer_category(module_path, text, inferred_type)
     references = _extract_references(text)
-    cves = sorted(set(
-        [ref["id"] for ref in references if ref.get("type", "").upper() == "CVE"]
-        + [f"CVE-{year}-{num}" for year, num in re.findall(r"CVE[-_ ]?(\d{4})[-_ ]?(\d{4,8})", text, re.IGNORECASE)]
-    ))
+    cves = sorted(
+        set(
+            [ref["id"] for ref in references if ref.get("type", "").upper() == "CVE"]
+            + [f"CVE-{year}-{num}" for year, num in re.findall(r"CVE[-_ ]?(\d{4})[-_ ]?(\d{4,8})", text, re.IGNORECASE)]
+        )
+    )
     options = _extract_default_options(text)
     module_class = _regex_first(CLASS_RE, text)
     includes = INCLUDE_RE.findall(text)
@@ -303,8 +307,8 @@ def _extract_metadata_block(text: str, key: str) -> str:
         elif char == closer:
             depth -= 1
             if depth == 0:
-                return text[start:index + 1]
-    return text[start:start + 4000]
+                return text[start : index + 1]
+    return text[start : start + 4000]
 
 
 def _extract_platforms(text: str) -> list[str]:
@@ -362,7 +366,9 @@ def _extract_default_options(text: str) -> dict[str, Any]:
                 "type": "Port",
             }
             continue
-        array_match = re.search(r"\[\s*(true|false)\s*,\s*['\"]([^'\"]*)['\"]\s*(?:,\s*([^,\]]+))?", body, re.IGNORECASE)
+        array_match = re.search(
+            r"\[\s*(true|false)\s*,\s*['\"]([^'\"]*)['\"]\s*(?:,\s*([^,\]]+))?", body, re.IGNORECASE
+        )
         default = None
         required = None
         if array_match:
@@ -385,12 +391,14 @@ def _required_options(options: dict[str, Any]) -> list[str]:
 
 
 def _extract_technology_keywords(module_path: str, text: str) -> list[str]:
-    haystack = " ".join([
-        module_path.replace("_", " ").replace("-", " "),
-        _extract_string_metadata(text, "Name"),
-        _extract_string_metadata(text, "Description"),
-        " ".join(INCLUDE_RE.findall(text)),
-    ]).lower()
+    haystack = " ".join(
+        [
+            module_path.replace("_", " ").replace("-", " "),
+            _extract_string_metadata(text, "Name"),
+            _extract_string_metadata(text, "Description"),
+            " ".join(INCLUDE_RE.findall(text)),
+        ]
+    ).lower()
 
     found = set()
     for keyword in TECHNOLOGY_KEYWORDS:
@@ -418,11 +426,13 @@ def _extract_version_hints(text: str) -> list[str]:
 
 def _detect_dangerous_capabilities(text: str) -> list[str]:
     lowered = (text or "").lower()
-    return sorted([
-        capability
-        for capability, markers in DANGEROUS_CAPABILITY_MARKERS.items()
-        if any(marker in lowered for marker in markers)
-    ])
+    return sorted(
+        [
+            capability
+            for capability, markers in DANGEROUS_CAPABILITY_MARKERS.items()
+            if any(marker in lowered for marker in markers)
+        ]
+    )
 
 
 def _clean_default(value: str | None) -> Any:
@@ -504,7 +514,7 @@ def _module_context(module_path: str, text: str, module_class: str, includes: li
     normalized = module_path.replace("\\", "/")
     parts = normalized.split("/")
     if "modules" in parts:
-        context.update(parts[parts.index("modules") + 1:-1])
+        context.update(parts[parts.index("modules") + 1 : -1])
     return sorted(context)
 
 

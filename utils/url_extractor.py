@@ -35,8 +35,21 @@ API_PATH_MARKERS = (
 )
 
 IGNORED_EXTENSIONS = (
-    ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".css", ".woff",
-    ".woff2", ".ttf", ".mp4", ".webp", ".avif", ".pdf", ".zip",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".svg",
+    ".ico",
+    ".css",
+    ".woff",
+    ".woff2",
+    ".ttf",
+    ".mp4",
+    ".webp",
+    ".avif",
+    ".pdf",
+    ".zip",
 )
 
 THIRD_PARTY_DENYLIST = (
@@ -190,6 +203,7 @@ def _extract_next_data_urls(soup, base_url):
         return urls
     try:
         import json as _json
+
         data = _json.loads(tag.string)
     except (ValueError, TypeError):
         return urls

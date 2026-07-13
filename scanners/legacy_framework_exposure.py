@@ -48,23 +48,25 @@ def _scan_axis2(client, base_url, baseline_404, homepage_response):
             continue
 
         severity = "Medium" if "listServices" in matched or "Available services" in matched else "Low"
-        findings.append(Finding(
-            title="Apache Axis2 service endpoint exposed",
-            severity=severity,
-            confidence="High",
-            category="Legacy Framework Exposure",
-            description="An Apache Axis2 endpoint appears publicly reachable based on product-specific page content.",
-            evidence=_evidence(path, res, classification, matched),
-            recommendation="Restrict Axis2 endpoints, remove unused Axis2 services, update Axis2, and avoid storing cleartext credentials in configuration files.",
-            url=url,
-            status="confirmed",
-            response_type=classification["type"],
-            false_positive_risk="Low",
-            cwe_id="CWE-284",
-            owasp_category="A01:2021 Broken Access Control",
-            scanner="legacy_framework_exposure",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="Apache Axis2 service endpoint exposed",
+                severity=severity,
+                confidence="High",
+                category="Legacy Framework Exposure",
+                description="An Apache Axis2 endpoint appears publicly reachable based on product-specific page content.",
+                evidence=_evidence(path, res, classification, matched),
+                recommendation="Restrict Axis2 endpoints, remove unused Axis2 services, update Axis2, and avoid storing cleartext credentials in configuration files.",
+                url=url,
+                status="confirmed",
+                response_type=classification["type"],
+                false_positive_risk="Low",
+                cwe_id="CWE-284",
+                owasp_category="A01:2021 Broken Access Control",
+                scanner="legacy_framework_exposure",
+                safe_check=True,
+            )
+        )
         break
     return findings
 
@@ -82,7 +84,9 @@ def _scan_cisco_portal(client, base_url, baseline_404, homepage_response):
     if not matched:
         return None
 
-    strong = any(keyword in matched for keyword in ("Cisco ASA", "Cisco SSL VPN", "WebVPN", "+CSCOE+", "+CSCOU+", "Firepower"))
+    strong = any(
+        keyword in matched for keyword in ("Cisco ASA", "Cisco SSL VPN", "WebVPN", "+CSCOE+", "+CSCOU+", "Firepower")
+    )
     return Finding(
         title="Cisco ASA/FTD web portal exposed",
         severity="Low" if strong else "Info",

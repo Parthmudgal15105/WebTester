@@ -60,24 +60,32 @@ def scan_mixed_content(client, base_url):
         passive = [m for m in mixed if m[0] not in ("script", "stylesheet", "iframe", "form")]
 
         if active:
-            findings.append(Finding(
-                title="Active mixed content detected",
-                severity="High", category="Mixed Content",
-                description=f"HTTPS page loads {len(active)} active HTTP resource(s).",
-                evidence=f"Resources: {[r[1][:80] for r in active[:3]]}",
-                recommendation="Serve all scripts, styles, and forms over HTTPS.",
-                url=base_url, cwe_id="CWE-319",
-                owasp_category="A02:2021 Cryptographic Failures",
-            ))
+            findings.append(
+                Finding(
+                    title="Active mixed content detected",
+                    severity="High",
+                    category="Mixed Content",
+                    description=f"HTTPS page loads {len(active)} active HTTP resource(s).",
+                    evidence=f"Resources: {[r[1][:80] for r in active[:3]]}",
+                    recommendation="Serve all scripts, styles, and forms over HTTPS.",
+                    url=base_url,
+                    cwe_id="CWE-319",
+                    owasp_category="A02:2021 Cryptographic Failures",
+                )
+            )
 
         if passive:
-            findings.append(Finding(
-                title="Passive mixed content detected",
-                severity="Low", category="Mixed Content",
-                description=f"HTTPS page loads {len(passive)} passive HTTP resource(s).",
-                evidence=f"Resources: {[r[1][:80] for r in passive[:3]]}",
-                recommendation="Serve all images and media over HTTPS.",
-                url=base_url, cwe_id="CWE-319",
-            ))
+            findings.append(
+                Finding(
+                    title="Passive mixed content detected",
+                    severity="Low",
+                    category="Mixed Content",
+                    description=f"HTTPS page loads {len(passive)} passive HTTP resource(s).",
+                    evidence=f"Resources: {[r[1][:80] for r in passive[:3]]}",
+                    recommendation="Serve all images and media over HTTPS.",
+                    url=base_url,
+                    cwe_id="CWE-319",
+                )
+            )
 
     return findings

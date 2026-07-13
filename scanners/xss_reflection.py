@@ -44,47 +44,55 @@ def scan_xss_reflection(client, base_url, pages, playwright_enabled=False):
             if classification["type"] in {ResponseType.SPA_FALLBACK, ResponseType.SOFT_404, ResponseType.STATIC_ASSET}:
                 continue
 
-            browser_result = _playwright_checks(url) if playwright_enabled else {"executed": False, "marker_in_dom": False, "token_readable": False, "csp_blocked": False}
+            browser_result = (
+                _playwright_checks(url)
+                if playwright_enabled
+                else {"executed": False, "marker_in_dom": False, "token_readable": False, "csp_blocked": False}
+            )
             executed = browser_result["executed"]
             context = _reflection_context(res, payload)
 
             if executed:
-                findings.append(Finding(
-                    title=f"Reflected XSS confirmed on {page}",
-                    severity="High",
-                    category="XSS",
-                    description="Playwright observed payload execution in a browser context.",
-                    evidence=f"Payload: {payload}\nContext: {context}\nBrowser result: {browser_result}",
-                    recommendation="Contextually encode all output, sanitize HTML, and enforce a strict CSP.",
-                    url=url,
-                    confidence="High",
-                    status="confirmed",
-                    response_type=classification["type"],
-                    false_positive_risk="Low",
-                    cwe_id="CWE-79",
-                    owasp_category="A03:2021 Injection",
-                    verification_steps=[f"Open in a test browser and watch for scanner_xss_marker dialog: {url}"],
-                ))
+                findings.append(
+                    Finding(
+                        title=f"Reflected XSS confirmed on {page}",
+                        severity="High",
+                        category="XSS",
+                        description="Playwright observed payload execution in a browser context.",
+                        evidence=f"Payload: {payload}\nContext: {context}\nBrowser result: {browser_result}",
+                        recommendation="Contextually encode all output, sanitize HTML, and enforce a strict CSP.",
+                        url=url,
+                        confidence="High",
+                        status="confirmed",
+                        response_type=classification["type"],
+                        false_positive_risk="Low",
+                        cwe_id="CWE-79",
+                        owasp_category="A03:2021 Injection",
+                        verification_steps=[f"Open in a test browser and watch for scanner_xss_marker dialog: {url}"],
+                    )
+                )
                 page_finding_created = True
                 break
 
             if context in {"raw_html", "executable_html"}:
-                findings.append(Finding(
-                    title=f"Potential reflected XSS on {page}",
-                    severity="Medium",
-                    category="XSS",
-                    description="Payload was reflected into HTML, but browser execution was not confirmed.",
-                    evidence=f"Payload: {payload}\nContext: {context}\nBrowser result: {browser_result}",
-                    recommendation="Enable Playwright verification, confirm browser execution, and apply contextual output encoding.",
-                    url=url,
-                    confidence="Medium",
-                    status="suspected",
-                    response_type=classification["type"],
-                    manual_verification_required=True,
-                    false_positive_risk="Medium",
-                    cwe_id="CWE-79",
-                    owasp_category="A03:2021 Injection",
-                ))
+                findings.append(
+                    Finding(
+                        title=f"Potential reflected XSS on {page}",
+                        severity="Medium",
+                        category="XSS",
+                        description="Payload was reflected into HTML, but browser execution was not confirmed.",
+                        evidence=f"Payload: {payload}\nContext: {context}\nBrowser result: {browser_result}",
+                        recommendation="Enable Playwright verification, confirm browser execution, and apply contextual output encoding.",
+                        url=url,
+                        confidence="Medium",
+                        status="suspected",
+                        response_type=classification["type"],
+                        manual_verification_required=True,
+                        false_positive_risk="Medium",
+                        cwe_id="CWE-79",
+                        owasp_category="A03:2021 Injection",
+                    )
+                )
                 page_finding_created = True
                 break
 
@@ -96,20 +104,22 @@ def scan_xss_reflection(client, base_url, pages, playwright_enabled=False):
             risky_functions = ["eval(", "innerHTML", "document.write(", "Function(", "document.open("]
             found = [f for f in risky_functions if f in base_res.text]
             if found:
-                findings.append(Finding(
-                    title=f"Risky JS functions found on {page}",
-                    severity="Low",
-                    category="XSS",
-                    description=f"Found potentially dangerous JavaScript functions in source: {found}",
-                    evidence=f"Functions: {found}",
-                    recommendation="Avoid eval, unsafe innerHTML, and document.write for untrusted data.",
-                    url=f"{base_url.rstrip('/')}{page}",
-                    confidence="Medium",
-                    status="informational",
-                    response_type="html_page",
-                    false_positive_risk="Medium",
-                    cwe_id="CWE-79",
-                ))
+                findings.append(
+                    Finding(
+                        title=f"Risky JS functions found on {page}",
+                        severity="Low",
+                        category="XSS",
+                        description=f"Found potentially dangerous JavaScript functions in source: {found}",
+                        evidence=f"Functions: {found}",
+                        recommendation="Avoid eval, unsafe innerHTML, and document.write for untrusted data.",
+                        url=f"{base_url.rstrip('/')}{page}",
+                        confidence="Medium",
+                        status="informational",
+                        response_type="html_page",
+                        false_positive_risk="Medium",
+                        cwe_id="CWE-79",
+                    )
+                )
 
     return findings
 

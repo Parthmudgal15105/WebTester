@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from urllib.parse import urlparse
 
-import requests
+from core.http_client import HttpClient
 
 from .models import ObservedFinding
 from .secret_utils import redact_secret
@@ -70,22 +71,39 @@ def run_supabase_readonly_checks(env: dict[str, str] | None = None) -> list[Obse
         )
         return findings
 
-    findings.extend(_fetch_postgrest_openapi(url, anon_key))
+    hostname = urlparse(url).hostname or ""
+    allow_private = str(env.get("WEBTESTER_ALLOW_PRIVATE_TARGETS", "")).lower() in {"1", "true", "yes"}
+    anon_client = _supabase_client(hostname, anon_key, allow_private)
+    findings.extend(_fetch_postgrest_openapi(anon_client, url, anon_key))
     if service_key:
-        findings.extend(_fetch_storage_buckets(url, service_key))
+        service_client = _supabase_client(hostname, service_key, allow_private)
+        findings.extend(_fetch_storage_buckets(service_client, url, service_key))
     return findings
 
 
-def _fetch_postgrest_openapi(url: str, anon_key: str) -> list[ObservedFinding]:
+def _supabase_client(hostname: str, key: str, allow_private: bool) -> HttpClient:
+    return HttpClient(
+        timeout=8,
+        delay_seconds=0.2,
+        max_retries=1,
+        allowed_hosts=[hostname],
+        allowed_auth_domains=[hostname],
+        auth_headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        auth_profile_name="supabase_readonly",
+        allow_private_targets=allow_private,
+        global_request_limit=2,
+        per_host_request_limit=2,
+        per_endpoint_request_limit=1,
+    )
+
+
+def _fetch_postgrest_openapi(client: HttpClient, url: str, anon_key: str) -> list[ObservedFinding]:
     findings = []
-    try:
-        response = requests.get(
-            f"{url}/rest/v1/",
-            headers={"apikey": anon_key, "Authorization": f"Bearer {anon_key}"},
-            timeout=8,
-        )
-    except requests.RequestException as exc:
-        return [_supabase_info("supabase-openapi-error", f"Supabase OpenAPI read-only check failed: {type(exc).__name__}")]
+    response = client.request("GET", f"{url}/rest/v1/")
+    if response is None:
+        return [
+            _supabase_info("supabase-openapi-error", "Supabase OpenAPI read-only check was blocked or failed safely.")
+        ]
 
     if response.status_code == 200:
         tables = _table_names_from_openapi(response)
@@ -108,24 +126,34 @@ def _fetch_postgrest_openapi(url: str, anon_key: str) -> list[ObservedFinding]:
             )
         )
     elif response.status_code in {401, 403}:
-        findings.append(_supabase_info("supabase-openapi-restricted", "PostgREST schema metadata is not publicly readable with anon credentials."))
+        findings.append(
+            _supabase_info(
+                "supabase-openapi-restricted",
+                "PostgREST schema metadata is not publicly readable with anon credentials.",
+            )
+        )
     else:
-        findings.append(_supabase_info("supabase-openapi-unexpected", f"PostgREST schema metadata returned HTTP {response.status_code}."))
+        findings.append(
+            _supabase_info(
+                "supabase-openapi-unexpected", f"PostgREST schema metadata returned HTTP {response.status_code}."
+            )
+        )
     return findings
 
 
-def _fetch_storage_buckets(url: str, service_key: str) -> list[ObservedFinding]:
-    try:
-        response = requests.get(
-            f"{url}/storage/v1/bucket",
-            headers={"apikey": service_key, "Authorization": f"Bearer {service_key}"},
-            timeout=8,
-        )
-    except requests.RequestException as exc:
-        return [_supabase_info("supabase-storage-error", f"Supabase storage read-only check failed: {type(exc).__name__}")]
+def _fetch_storage_buckets(client: HttpClient, url: str, service_key: str) -> list[ObservedFinding]:
+    response = client.request("GET", f"{url}/storage/v1/bucket")
+    if response is None:
+        return [
+            _supabase_info("supabase-storage-error", "Supabase storage read-only check was blocked or failed safely.")
+        ]
 
     if response.status_code != 200:
-        return [_supabase_info("supabase-storage-unavailable", f"Storage bucket listing returned HTTP {response.status_code}.")]
+        return [
+            _supabase_info(
+                "supabase-storage-unavailable", f"Storage bucket listing returned HTTP {response.status_code}."
+            )
+        ]
     try:
         buckets: list[dict[str, Any]] = response.json()
     except ValueError:
@@ -157,7 +185,7 @@ def _fetch_storage_buckets(url: str, service_key: str) -> list[ObservedFinding]:
     ]
 
 
-def _table_names_from_openapi(response: requests.Response) -> list[str]:
+def _table_names_from_openapi(response: Any) -> list[str]:
     try:
         data = response.json()
     except ValueError:
@@ -185,4 +213,3 @@ def _supabase_info(finding_id: str, evidence: str) -> ObservedFinding:
         owner="backend",
         priority="P3",
     )
-

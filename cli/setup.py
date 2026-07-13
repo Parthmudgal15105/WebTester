@@ -57,7 +57,7 @@ def _warn_raw_jwt_in_config():
     if not CONFIG_FILE.exists():
         return
     content = CONFIG_FILE.read_text(encoding="utf-8")
-    jwt_pattern = re.compile(r'eyJ[A-Za-z0-9_-]{10,}')
+    jwt_pattern = re.compile(r"eyJ[A-Za-z0-9_-]{10,}")
     if jwt_pattern.search(content):
         print("\n  WARNING: config.yaml appears to contain a raw JWT token.")
         print("  Move secrets to .env using: python main.py auth add <profile> --bearer <token>")
@@ -77,6 +77,7 @@ def run_setup():
 
     # Extract domains for allowed_auth_domains
     from urllib.parse import urlparse
+
     frontend_host = urlparse(frontend_url).hostname or ""
     api_host = urlparse(api_base_url).hostname or ""
     allowed_domains = sorted(set(filter(None, [frontend_host, api_host])))
@@ -126,6 +127,7 @@ def run_setup():
         api_base_url=api_base_url,
         allowed_domains=allowed_domains,
         auth_enabled=auth_enabled,
+        auth_type=auth_type,
         profile_name=profile_name,
         verify_endpoint=verify_endpoint,
         expected_fields=expected_fields,
@@ -160,21 +162,39 @@ def run_setup():
     _warn_raw_jwt_in_config()
 
 
-def _build_config(frontend_url, api_base_url, allowed_domains, auth_enabled,
-                  profile_name, verify_endpoint, expected_fields,
-                  protected_endpoints, admin_endpoints, safe_mode):
+def _build_config(
+    frontend_url,
+    api_base_url,
+    allowed_domains,
+    auth_enabled,
+    auth_type,
+    profile_name,
+    verify_endpoint,
+    expected_fields,
+    protected_endpoints,
+    admin_endpoints,
+    safe_mode,
+):
     """Build a clean config dictionary."""
+    auth_profiles = {"anonymous": {"headers": {}, "cookies": ""}}
+    if auth_enabled and profile_name != "anonymous":
+        env_prefix = profile_name.upper().replace("-", "_")
+        auth_profiles[profile_name] = {
+            "headers": ({"Authorization": f"${{WEBTESTER_{env_prefix}_AUTH_HEADER}}"} if auth_type == "bearer" else {}),
+            "cookies": f"${{WEBTESTER_{env_prefix}_COOKIE}}" if auth_type == "cookie" else "",
+        }
     return {
         "target": {
             "frontend_url": frontend_url,
             "api_base_url": api_base_url,
             "base_url": frontend_url,
+            "allowed_hosts": allowed_domains,
             "allowed_auth_domains": allowed_domains,
         },
         "scanner": {
             "timeout": 10,
             "delay_seconds": 0.5,
-            "user_agent": "WebTester/2.0",
+            "user_agent": "WebTester/2.2.0",
             "max_retries": 2,
             "verify_ssl": True,
             "safe_mode": safe_mode,
@@ -182,6 +202,14 @@ def _build_config(frontend_url, api_base_url, allowed_domains, auth_enabled,
             "rate_limit_attempts": 20,
             "safe_delay_seconds": 0.2,
             "max_requests_per_endpoint": 25,
+            "max_redirects": 3,
+            "max_response_bytes": 2000000,
+            "global_request_limit": 500,
+            "per_host_request_limit": 400,
+            "per_endpoint_request_limit": 25,
+            "concurrency_limit": 4,
+            "scan_deadline_seconds": 900,
+            "allow_private_targets": False,
             "xss_playwright": False,
         },
         "backend_discovery": {
@@ -201,31 +229,30 @@ def _build_config(frontend_url, api_base_url, allowed_domains, auth_enabled,
             "protected_endpoints": protected_endpoints,
             "admin_endpoints": admin_endpoints,
         },
-        "auth_profiles": {
-            "anonymous": {"headers": {}, "cookies": ""},
-            "normal_user_1": {
-                "headers": {"Authorization": "${WEBTESTER_NORMAL_USER_1_AUTH_HEADER}"},
-                "cookies": "${WEBTESTER_NORMAL_USER_1_COOKIE}",
-            },
-            "normal_user_2": {
-                "headers": {"Authorization": "${WEBTESTER_NORMAL_USER_2_AUTH_HEADER}"},
-                "cookies": "${WEBTESTER_NORMAL_USER_2_COOKIE}",
-            },
-            "admin_user": {
-                "headers": {"Authorization": "${WEBTESTER_ADMIN_AUTH_HEADER}"},
-                "cookies": "${WEBTESTER_ADMIN_COOKIE}",
-            },
-        },
+        "auth_profiles": auth_profiles,
         "api": {
             "endpoints": protected_endpoints[:],
         },
         "paths": {
             "sensitive": [
-                "/.env", "/env", "/.git/config", "/.git/HEAD",
-                "/config.json", "/package.json", "/package-lock.json",
-                "/.htaccess", "/.htpasswd", "/robots.txt", "/sitemap.xml",
-                "/admin", "/admin/login", "/api/docs", "/swagger-ui.html",
-                "/openapi.json", "/graphql", "/graphiql",
+                "/.env",
+                "/env",
+                "/.git/config",
+                "/.git/HEAD",
+                "/config.json",
+                "/package.json",
+                "/package-lock.json",
+                "/.htaccess",
+                "/.htpasswd",
+                "/robots.txt",
+                "/sitemap.xml",
+                "/admin",
+                "/admin/login",
+                "/api/docs",
+                "/swagger-ui.html",
+                "/openapi.json",
+                "/graphql",
+                "/graphiql",
             ],
         },
     }

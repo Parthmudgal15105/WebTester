@@ -10,6 +10,10 @@ from core.auth import (
 from core.http_client import HttpClient
 
 
+def public_resolver(_host, port, **_kwargs):
+    return [(2, 1, 6, "", ("93.184.216.34", port))]
+
+
 class FakeResponse:
     def __init__(self, status_code=200, text="", headers=None, url="https://api.example.com/me"):
         self.status_code = status_code
@@ -29,11 +33,13 @@ class AuthenticatedScanningTests(unittest.TestCase):
         )
 
     def test_parse_repeated_auth_headers_correctly(self):
-        headers = parse_multiple_headers([
-            "Authorization: Bearer one",
-            "X-CSRF-Token: token",
-            "Authorization: Bearer two",
-        ])
+        headers = parse_multiple_headers(
+            [
+                "Authorization: Bearer one",
+                "X-CSRF-Token: token",
+                "Authorization: Bearer two",
+            ]
+        )
         self.assertEqual(headers["Authorization"], "Bearer two")
         self.assertEqual(headers["X-CSRF-Token"], "token")
 
@@ -50,6 +56,7 @@ class AuthenticatedScanningTests(unittest.TestCase):
             auth_cookies={"session": "secret"},
             allowed_auth_domains=["api.example.com"],
             auth_profile_name="normal_user",
+            resolver=public_resolver,
         )
 
         def fake_request(**kwargs):
@@ -68,13 +75,21 @@ class AuthenticatedScanningTests(unittest.TestCase):
             auth_headers={"Authorization": "Bearer valid"},
             allowed_auth_domains=["api.example.com"],
             auth_profile_name="normal_user",
+            resolver=public_resolver,
         )
 
         def fake_request(**kwargs):
             auth = (kwargs.get("headers") or {}).get("Authorization")
             if auth == "Bearer valid":
-                return FakeResponse(200, json.dumps({"id": 1, "email": "u@example.com"}), {"Content-Type": "application/json"}, kwargs["url"])
-            return FakeResponse(401, json.dumps({"error": "invalid token"}), {"Content-Type": "application/json"}, kwargs["url"])
+                return FakeResponse(
+                    200,
+                    json.dumps({"id": 1, "email": "u@example.com"}),
+                    {"Content-Type": "application/json"},
+                    kwargs["url"],
+                )
+            return FakeResponse(
+                401, json.dumps({"error": "invalid token"}), {"Content-Type": "application/json"}, kwargs["url"]
+            )
 
         client.session.request = fake_request
         result = verify_authentication(client, "https://api.example.com", "/me", 200, ["id", "email"])
@@ -86,6 +101,7 @@ class AuthenticatedScanningTests(unittest.TestCase):
             auth_headers={"Authorization": "Bearer invalid"},
             allowed_auth_domains=["api.example.com"],
             auth_profile_name="normal_user",
+            resolver=public_resolver,
         )
         client.session.request = lambda **kwargs: FakeResponse(
             401,
@@ -104,6 +120,7 @@ class AuthenticatedScanningTests(unittest.TestCase):
             auth_headers={"Authorization": "Bearer valid"},
             allowed_auth_domains=["api.example.com"],
             auth_profile_name="normal_user",
+            resolver=public_resolver,
         )
         client.session.request = lambda **kwargs: FakeResponse(200, html, {"Content-Type": "text/html"}, kwargs["url"])
 
@@ -117,6 +134,7 @@ class AuthenticatedScanningTests(unittest.TestCase):
             auth_headers={"Authorization": "Bearer valid"},
             allowed_auth_domains=["api.example.com"],
             auth_profile_name="normal_user",
+            resolver=public_resolver,
         )
         client.session.request = lambda **kwargs: FakeResponse(
             200,

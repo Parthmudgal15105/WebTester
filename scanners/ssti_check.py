@@ -57,39 +57,45 @@ def scan_ssti(client, base_url, pages):
         weak_confirmed = any(match["expected"] == "49" for match in matches)
 
         if strong_confirmed and weak_confirmed:
-            findings.append(Finding(
-                title=f"SSTI confirmed on {page}",
-                severity="Critical",
-                category="SSTI",
-                description="Multiple template expressions were evaluated, including a unique arithmetic result.",
-                evidence=f"Confirmed expressions: {matches}",
-                recommendation="Never pass user input into template engines. Use strict context escaping and sandboxing.",
-                url=matches[-1]["url"],
-                confidence="High",
-                status="confirmed",
-                response_type=matches[-1]["response_type"],
-                manual_verification_required=False,
-                false_positive_risk="Low",
-                cwe_id="CWE-1336",
-                owasp_category="A03:2021 Injection",
-                verification_steps=[f"Open the probe URL and confirm the unique result is rendered: {matches[-1]['url']}"],
-            ))
+            findings.append(
+                Finding(
+                    title=f"SSTI confirmed on {page}",
+                    severity="Critical",
+                    category="SSTI",
+                    description="Multiple template expressions were evaluated, including a unique arithmetic result.",
+                    evidence=f"Confirmed expressions: {matches}",
+                    recommendation="Never pass user input into template engines. Use strict context escaping and sandboxing.",
+                    url=matches[-1]["url"],
+                    confidence="High",
+                    status="confirmed",
+                    response_type=matches[-1]["response_type"],
+                    manual_verification_required=False,
+                    false_positive_risk="Low",
+                    cwe_id="CWE-1336",
+                    owasp_category="A03:2021 Injection",
+                    verification_steps=[
+                        f"Open the probe URL and confirm the unique result is rendered: {matches[-1]['url']}"
+                    ],
+                )
+            )
         elif weak_matches:
-            findings.append(Finding(
-                title=f"SSTI indicator needs manual verification on {page}",
-                severity="Medium",
-                category="SSTI",
-                description="A weak template-expression indicator was observed, but the unique expression did not confirm execution.",
-                evidence=f"Weak matches: {weak_matches}",
-                recommendation="Manually verify with a non-destructive unique expression before treating this as exploitable SSTI.",
-                url=weak_matches[0]["url"],
-                confidence="Low",
-                status="suspected",
-                response_type=weak_matches[0]["response_type"],
-                manual_verification_required=True,
-                false_positive_risk="High",
-                cwe_id="CWE-1336",
-            ))
+            findings.append(
+                Finding(
+                    title=f"SSTI indicator needs manual verification on {page}",
+                    severity="Medium",
+                    category="SSTI",
+                    description="A weak template-expression indicator was observed, but the unique expression did not confirm execution.",
+                    evidence=f"Weak matches: {weak_matches}",
+                    recommendation="Manually verify with a non-destructive unique expression before treating this as exploitable SSTI.",
+                    url=weak_matches[0]["url"],
+                    confidence="Low",
+                    status="suspected",
+                    response_type=weak_matches[0]["response_type"],
+                    manual_verification_required=True,
+                    false_positive_risk="High",
+                    cwe_id="CWE-1336",
+                )
+            )
 
     return findings
 
@@ -103,7 +109,7 @@ def _expression_evaluated(body, baseline_body, payload, expected):
         return False
 
     index = body.find(expected)
-    window = body[max(0, index - 120): index + len(expected) + 120]
+    window = body[max(0, index - 120) : index + len(expected) + 120]
     if "bundle" in window.lower() or ".js" in window.lower():
         return False
 

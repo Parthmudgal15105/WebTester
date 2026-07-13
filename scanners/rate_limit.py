@@ -38,40 +38,44 @@ def scan_rate_limit(
             findings.append(_rate_limit_active_finding("POST", endpoint, url, post_result))
         elif len(post_result["status_codes"]) >= attempts:
             severity = "Medium" if sensitive and attempts >= 20 else "Info"
-            findings.append(Finding(
-                title=f"Rate limiting not observed on POST {endpoint}",
-                severity=severity,
-                category="Rate Limiting",
-                description=f"Sent {attempts} low-rate POST requests without a 429 response.",
-                evidence=f"Status codes: {post_result['status_codes']}\nAttempts: {attempts}\nSensitive endpoint: {sensitive}",
-                recommendation="Add rate limiting to sensitive endpoints such as login, OTP, password reset, and contact forms.",
-                url=url,
-                confidence="Medium" if severity == "Medium" else "Low",
-                status="suspected" if severity == "Medium" else "informational",
-                manual_verification_required=severity == "Medium",
-                false_positive_risk="Medium",
-                cwe_id="CWE-770" if severity == "Medium" else None,
-                owasp_category="A04:2021 Insecure Design" if severity == "Medium" else None,
-            ))
+            findings.append(
+                Finding(
+                    title=f"Rate limiting not observed on POST {endpoint}",
+                    severity=severity,
+                    category="Rate Limiting",
+                    description=f"Sent {attempts} low-rate POST requests without a 429 response.",
+                    evidence=f"Status codes: {post_result['status_codes']}\nAttempts: {attempts}\nSensitive endpoint: {sensitive}",
+                    recommendation="Add rate limiting to sensitive endpoints such as login, OTP, password reset, and contact forms.",
+                    url=url,
+                    confidence="Medium" if severity == "Medium" else "Low",
+                    status="suspected" if severity == "Medium" else "informational",
+                    manual_verification_required=severity == "Medium",
+                    false_positive_risk="Medium",
+                    cwe_id="CWE-770" if severity == "Medium" else None,
+                    owasp_category="A04:2021 Insecure Design" if severity == "Medium" else None,
+                )
+            )
 
         get_attempts = min(attempts, 10)
         get_result = _probe(client, "GET", url, get_attempts, safe_delay_seconds)
         if get_result["throttled"]:
             findings.append(_rate_limit_active_finding("GET", endpoint, url, get_result))
         elif len(get_result["status_codes"]) >= get_attempts and sensitive:
-            findings.append(Finding(
-                title=f"Rate limiting not observed on GET {endpoint}",
-                severity="Low",
-                category="Rate Limiting",
-                description=f"Sent {get_attempts} low-rate GET requests without a 429 response.",
-                evidence=f"Status codes: {get_result['status_codes']}\nAttempts: {get_attempts}",
-                recommendation="Consider endpoint-level or global rate limits based on risk and traffic profile.",
-                url=url,
-                confidence="Low",
-                status="informational",
-                false_positive_risk="Medium",
-                cwe_id="CWE-770",
-            ))
+            findings.append(
+                Finding(
+                    title=f"Rate limiting not observed on GET {endpoint}",
+                    severity="Low",
+                    category="Rate Limiting",
+                    description=f"Sent {get_attempts} low-rate GET requests without a 429 response.",
+                    evidence=f"Status codes: {get_result['status_codes']}\nAttempts: {get_attempts}",
+                    recommendation="Consider endpoint-level or global rate limits based on risk and traffic profile.",
+                    url=url,
+                    confidence="Low",
+                    status="informational",
+                    false_positive_risk="Medium",
+                    cwe_id="CWE-770",
+                )
+            )
 
     return findings
 

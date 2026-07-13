@@ -67,12 +67,16 @@ def all_security_headers():
 
 
 def test_wordpress_detection_matches_safe_scanner_module():
-    client = FakeClient({
-        "/": FakeResponse(200, '<meta name="generator" content="WordPress 6.4"><script src="/wp-content/app.js"></script>'),
-        "/wp-login.php": FakeResponse(200, "WordPress login"),
-        "/wp-json/": FakeResponse(200, '{"namespaces":["wp/v2"]}', {"Content-Type": "application/json"}),
-        "/xmlrpc.php": FakeResponse(405, "XML-RPC server accepts POST requests only"),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(
+                200, '<meta name="generator" content="WordPress 6.4"><script src="/wp-content/app.js"></script>'
+            ),
+            "/wp-login.php": FakeResponse(200, "WordPress login"),
+            "/wp-json/": FakeResponse(200, '{"namespaces":["wp/v2"]}', {"Content-Type": "application/json"}),
+            "/xmlrpc.php": FakeResponse(405, "XML-RPC server accepts POST requests only"),
+        }
+    )
 
     report = run_metasploit_risk_mapper(
         BASE,
@@ -90,10 +94,12 @@ def test_wordpress_detection_matches_safe_scanner_module():
 
 
 def test_exposed_env_detection_creates_critical_finding():
-    client = FakeClient({
-        "/": FakeResponse(200, "ok", all_security_headers()),
-        "/.env": FakeResponse(200, "DATABASE_URL=postgres://example\nJWT_SECRET=secret"),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(200, "ok", all_security_headers()),
+            "/.env": FakeResponse(200, "DATABASE_URL=postgres://example\nJWT_SECRET=secret"),
+        }
+    )
 
     report = run_metasploit_risk_mapper(
         BASE,
@@ -103,15 +109,19 @@ def test_exposed_env_detection_creates_critical_finding():
         http_client=client,
     )
 
-    assert any(finding["title"] == ".env file exposed" and finding["severity"] == "Critical" for finding in report["findings"])
+    assert any(
+        finding["title"] == ".env file exposed" and finding["severity"] == "Critical" for finding in report["findings"]
+    )
     assert report["summary"]["overall_risk_score"] >= 90
 
 
 def test_exposed_swagger_detection_creates_api_docs_finding():
-    client = FakeClient({
-        "/": FakeResponse(200, "ok", all_security_headers()),
-        "/openapi.json": FakeResponse(200, '{"openapi":"3.0.0","paths":{}}', {"Content-Type": "application/json"}),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(200, "ok", all_security_headers()),
+            "/openapi.json": FakeResponse(200, '{"openapi":"3.0.0","paths":{}}', {"Content-Type": "application/json"}),
+        }
+    )
 
     report = run_metasploit_risk_mapper(
         BASE,
@@ -127,9 +137,11 @@ def test_exposed_swagger_detection_creates_api_docs_finding():
 
 
 def test_missing_headers_finding_uses_header_count():
-    client = FakeClient({
-        "/": FakeResponse(200, "ok", {"Server": "nginx"}),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(200, "ok", {"Server": "nginx"}),
+        }
+    )
 
     report = run_metasploit_risk_mapper(
         BASE,
@@ -146,9 +158,11 @@ def test_missing_headers_finding_uses_header_count():
 
 def test_exact_version_to_cve_match_boosts_exploit_probability_and_prohibits_execution():
     headers = {"Server": "Apache/2.4.49", **all_security_headers()}
-    client = FakeClient({
-        "/": FakeResponse(200, "ok", headers),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(200, "ok", headers),
+        }
+    )
 
     report = run_metasploit_risk_mapper(
         BASE,
@@ -168,9 +182,11 @@ def test_exact_version_to_cve_match_boosts_exploit_probability_and_prohibits_exe
 
 def test_exploit_probability_capped_without_exact_version():
     headers = {"Server": "Apache", **all_security_headers()}
-    client = FakeClient({
-        "/": FakeResponse(200, "ok", headers),
-    })
+    client = FakeClient(
+        {
+            "/": FakeResponse(200, "ok", headers),
+        }
+    )
 
     report = run_metasploit_risk_mapper(
         BASE,
@@ -191,4 +207,3 @@ def test_metadata_search_returns_metadata_only():
     assert results[0]["module_path"] == "modules/auxiliary/scanner/http/wordpress_scanner.rb"
     assert results[0]["execution_policy"] == "safe_http_check"
     assert "description" in results[0]
-

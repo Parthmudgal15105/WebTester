@@ -46,24 +46,26 @@ def scan_wordpress_content_injection(
 
     best = _best_version_hint(version_hints)
     if best and best["version"] in vulnerable_versions and best.get("confidence") in {"High", "Medium"}:
-        findings.append(Finding(
-            title="Potentially vulnerable WordPress REST API content injection version detected",
-            severity="High",
-            confidence="High" if best.get("confidence") == "High" else "Medium",
-            category="Vulnerable WordPress Core",
-            description="The visible WordPress core version matches a historical REST API content injection risk version. This scanner did not attempt content modification.",
-            evidence=_evidence(best, version_hints),
-            recommendation="Upgrade WordPress immediately. Review post/page revision history for unauthorized changes and restrict REST API exposure if not needed.",
-            url=base_url,
-            status="confirmed" if best.get("confidence") == "High" else "suspected",
-            verified=best.get("confidence") == "High",
-            manual_verification_required=best.get("confidence") != "High",
-            false_positive_risk="Low" if best.get("confidence") == "High" else "Medium",
-            cwe_id="CWE-862",
-            owasp_category="A01:2021-Broken Access Control",
-            scanner="wordpress_content_injection",
-            safe_check=True,
-        ))
+        findings.append(
+            Finding(
+                title="Potentially vulnerable WordPress REST API content injection version detected",
+                severity="High",
+                confidence="High" if best.get("confidence") == "High" else "Medium",
+                category="Vulnerable WordPress Core",
+                description="The visible WordPress core version matches a historical REST API content injection risk version. This scanner did not attempt content modification.",
+                evidence=_evidence(best, version_hints),
+                recommendation="Upgrade WordPress immediately. Review post/page revision history for unauthorized changes and restrict REST API exposure if not needed.",
+                url=base_url,
+                status="confirmed" if best.get("confidence") == "High" else "suspected",
+                verified=best.get("confidence") == "High",
+                manual_verification_required=best.get("confidence") != "High",
+                false_positive_risk="Low" if best.get("confidence") == "High" else "Medium",
+                cwe_id="CWE-862",
+                owasp_category="A01:2021-Broken Access Control",
+                scanner="wordpress_content_injection",
+                safe_check=True,
+            )
+        )
 
     return findings
 

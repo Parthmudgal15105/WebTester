@@ -5,7 +5,6 @@ This is not a formal CVSS calculator. It is a deterministic prioritization
 score tuned for WebTester evidence quality, exploitability, and business impact.
 """
 
-
 SEVERITY_BASE = {
     "Critical": 9.0,
     "High": 7.2,

@@ -175,7 +175,9 @@ class AuthorizationMatrixTests(unittest.TestCase):
 
         findings, rows = run_matrix(endpoint, responses)
 
-        self.assertTrue(any(f.response_type == "soft_404" and f.status == "false_positive_suppressed" for f in findings))
+        self.assertTrue(
+            any(f.response_type == "soft_404" and f.status == "false_positive_suppressed" for f in findings)
+        )
         self.assertEqual(rows[0]["finding"], "False positive suppressed")
 
     def test_sensitive_password_hash_is_high_exposure(self):
@@ -187,7 +189,9 @@ class AuthorizationMatrixTests(unittest.TestCase):
 
         findings, rows = run_matrix(endpoint, responses)
 
-        self.assertTrue(any(f.title == "Sensitive fields exposed in API response" and f.severity == "High" for f in findings))
+        self.assertTrue(
+            any(f.title == "Sensitive fields exposed in API response" and f.severity == "High" for f in findings)
+        )
         self.assertEqual(rows[0]["finding"], "Sensitive exposure")
 
 

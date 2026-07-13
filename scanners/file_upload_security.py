@@ -25,18 +25,20 @@ def scan_file_upload_security(client, base_url, upload_endpoints=None, baseline_
     if not upload_endpoints:
         return [_template()]
     if not getattr(client, "allow_state_changing_requests", False):
-        return [Finding(
-            title="File upload probes skipped by safe mode",
-            severity="Info",
-            category="File Upload",
-            description="Upload validation probes require explicit state-changing request permission.",
-            evidence="Set --allow-state-changing-requests and configure file_upload.upload_endpoints to run.",
-            recommendation="Run upload probes only against disposable test storage.",
-            confidence="High",
-            status="informational",
-            response_type="not_run",
-            false_positive_risk="Low",
-        )]
+        return [
+            Finding(
+                title="File upload probes skipped by safe mode",
+                severity="Info",
+                category="File Upload",
+                description="Upload validation probes require explicit state-changing request permission.",
+                evidence="Set --allow-state-changing-requests and configure file_upload.upload_endpoints to run.",
+                recommendation="Run upload probes only against disposable test storage.",
+                confidence="High",
+                status="informational",
+                response_type="not_run",
+                false_positive_risk="Low",
+            )
+        ]
 
     findings = []
     for endpoint in upload_endpoints:
@@ -55,22 +57,24 @@ def scan_file_upload_security(client, base_url, upload_endpoints=None, baseline_
             if res.status_code in (200, 201, 202):
                 accepted.append((filename, res.status_code, classification["type"]))
         if accepted:
-            findings.append(Finding(
-                title=f"Upload endpoint accepted risky test filenames or types: {endpoint}",
-                severity="Medium",
-                category="File Upload",
-                description="The upload endpoint accepted harmless files that exercise extension, MIME, SVG, and filename-XSS controls.",
-                evidence=f"Accepted files: {accepted}",
-                recommendation="Verify extension/MIME allowlists, SVG handling, filename encoding, file size limits, private access control, and signed URL expiry.",
-                url=url,
-                confidence="Medium",
-                status="suspected",
-                response_type="upload_probe",
-                manual_verification_required=True,
-                false_positive_risk="Medium",
-                cwe_id="CWE-434",
-                owasp_category="A05:2021 Security Misconfiguration",
-            ))
+            findings.append(
+                Finding(
+                    title=f"Upload endpoint accepted risky test filenames or types: {endpoint}",
+                    severity="Medium",
+                    category="File Upload",
+                    description="The upload endpoint accepted harmless files that exercise extension, MIME, SVG, and filename-XSS controls.",
+                    evidence=f"Accepted files: {accepted}",
+                    recommendation="Verify extension/MIME allowlists, SVG handling, filename encoding, file size limits, private access control, and signed URL expiry.",
+                    url=url,
+                    confidence="Medium",
+                    status="suspected",
+                    response_type="upload_probe",
+                    manual_verification_required=True,
+                    false_positive_risk="Medium",
+                    cwe_id="CWE-434",
+                    owasp_category="A05:2021 Security Misconfiguration",
+                )
+            )
     return findings
 
 

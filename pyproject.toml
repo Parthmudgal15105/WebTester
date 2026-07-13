@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools==80.9.0", "wheel==0.46.3"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "webtester-security"
+version = "2.2.0"
+description = "Defensive, non-destructive authorized web security assessment CLI"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+authors = [{name = "WebTester contributors"}]
+dependencies = [
+  "requests==2.33.0",
+  "PyYAML==6.0.3",
+  "beautifulsoup4==4.14.3",
+  "PyJWT==2.13.0",
+  "colorama==0.4.6",
+  "python-dotenv==1.2.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.0.3",
+  "pytest-cov==7.0.0",
+  "Flask==3.1.3",
+  "ruff==0.14.10",
+  "mypy==1.19.1",
+  "types-requests==2.32.4.20260107",
+  "types-PyYAML==6.0.12.20250915",
+  "build==1.4.0",
+  "pip-audit==2.10.0",
+]
+
+[project.scripts]
+webtester = "main:main"
+
+[tool.setuptools]
+py-modules = ["main"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "scanners*", "security_scanner*", "cli*", "utils*"]
+
+[tool.pytest.ini_options]
+testpaths = ["."]
+python_files = ["test_*.py"]
+addopts = "-ra"
+
+[tool.coverage.run]
+branch = true
+source = ["core"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 55
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+exclude = ["security_knowledge", "reports", "dist", "build"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F63", "F7", "F82"]
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+no_implicit_optional = true
+warn_unused_ignores = true
+ignore_missing_imports = true

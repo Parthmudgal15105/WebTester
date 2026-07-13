@@ -37,7 +37,7 @@ def join_url(base_url, path):
     base_path = parsed.path.strip("/")
 
     if base_path and (route == base_path or route.startswith(base_path + "/")):
-        route = route[len(base_path):].lstrip("/")
+        route = route[len(base_path) :].lstrip("/")
 
     if not route:
         return base
@@ -53,7 +53,7 @@ def truncate(text, max_length=300):
 
 def extract_version(header_value):
     """Try to extract version numbers from header values."""
-    match = re.search(r'(\d+\.\d+[\.\d]*)', header_value)
+    match = re.search(r"(\d+\.\d+[\.\d]*)", header_value)
     return match.group(1) if match else None
 
 
@@ -72,6 +72,7 @@ def is_json_response(response):
 def severity_color(severity):
     """Return colorama color for severity level."""
     from colorama import Fore
+
     colors = {
         "Critical": Fore.RED,
         "High": Fore.LIGHTRED_EX,

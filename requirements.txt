@@ -1,11 +1,7 @@
-requests
-pyyaml
-beautifulsoup4
-pyjwt
-jinja2
-colorama
-cryptography
-tabulate
-python-dotenv
-pytest
-flask
+# Runtime dependencies only. Development tools are in requirements-dev.txt.
+requests==2.33.0
+PyYAML==6.0.3
+beautifulsoup4==4.14.3
+PyJWT==2.13.0
+colorama==0.4.6
+python-dotenv==1.2.2

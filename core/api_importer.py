@@ -10,7 +10,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, Iterable, List
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 
 HTTP_METHODS = {"GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"}
@@ -93,15 +93,17 @@ def _parse_openapi(data, source):
             for param in (path_item.get("parameters") or []) + (operation.get("parameters") or []):
                 if isinstance(param, dict) and param.get("name"):
                     params.append(str(param.get("name")))
-            endpoints.append(EndpointSpec(
-                method=method,
-                path=path,
-                source=source,
-                auth_required=global_security or bool(operation.get("security")),
-                parameters=sorted(set(params)),
-                request_body=operation.get("requestBody") or {},
-                tags=[str(tag) for tag in operation.get("tags") or []],
-            ))
+            endpoints.append(
+                EndpointSpec(
+                    method=method,
+                    path=path,
+                    source=source,
+                    auth_required=global_security or bool(operation.get("security")),
+                    parameters=sorted(set(params)),
+                    request_body=operation.get("requestBody") or {},
+                    tags=[str(tag) for tag in operation.get("tags") or []],
+                )
+            )
     return endpoints
 
 
@@ -121,15 +123,17 @@ def _parse_postman(data, source):
             if not path:
                 continue
             auth = request.get("auth") or item.get("auth")
-            endpoints.append(EndpointSpec(
-                method=method,
-                path=path,
-                source=source,
-                auth_required=bool(auth),
-                parameters=_postman_query_names(request.get("url")),
-                request_body=request.get("body") or {},
-                tags=[str(item.get("name") or "")],
-            ))
+            endpoints.append(
+                EndpointSpec(
+                    method=method,
+                    path=path,
+                    source=source,
+                    auth_required=bool(auth),
+                    parameters=_postman_query_names(request.get("url")),
+                    request_body=request.get("body") or {},
+                    tags=[str(item.get("name") or "")],
+                )
+            )
 
     walk(data.get("item") or [])
     return endpoints
@@ -137,23 +141,23 @@ def _parse_postman(data, source):
 
 def _parse_har(data, source):
     endpoints = []
-    for entry in ((data.get("log") or {}).get("entries") or []):
+    for entry in (data.get("log") or {}).get("entries") or []:
         request = entry.get("request") or {}
         method = str(request.get("method") or "GET").upper()
         url = request.get("url") or ""
-        parsed = urlparse(url)
-        path = parsed.path or "/"
-        if parsed.query:
-            path = f"{path}?{parsed.query}"
+        query_names = [item.get("name") for item in request.get("queryString") or [] if item.get("name")]
+        path = _safe_url_path(url, query_names)
         if method in HTTP_METHODS:
-            endpoints.append(EndpointSpec(
-                method=method,
-                path=path,
-                source=source,
-                auth_required=_headers_have_auth(request.get("headers") or []),
-                parameters=[item.get("name") for item in request.get("queryString") or [] if item.get("name")],
-                request_body=request.get("postData") or {},
-            ))
+            endpoints.append(
+                EndpointSpec(
+                    method=method,
+                    path=path,
+                    source=source,
+                    auth_required=_headers_have_auth(request.get("headers") or []),
+                    parameters=sorted(set(query_names)),
+                    request_body=request.get("postData") or {},
+                )
+            )
     return endpoints
 
 
@@ -169,22 +173,44 @@ def _parse_burp_export(text, source):
 
 def _postman_url_to_path(url_data):
     if isinstance(url_data, str):
-        parsed = urlparse(url_data)
-        return parsed.path or url_data
+        return _safe_url_path(url_data)
     if isinstance(url_data, dict):
-        if url_data.get("path"):
-            return "/" + "/".join(str(part).strip("/") for part in url_data.get("path") if str(part))
+        path_parts = url_data.get("path") or []
+        if isinstance(path_parts, list) and path_parts:
+            path = "/" + "/".join(str(part).strip("/") for part in path_parts if str(part))
+            return _path_with_query_names(path, _postman_query_names(url_data))
         raw = url_data.get("raw")
         if raw:
-            parsed = urlparse(raw)
-            return parsed.path or raw
+            return _safe_url_path(str(raw), _postman_query_names(url_data))
     return ""
 
 
 def _postman_query_names(url_data):
+    names: list[str] = []
+    if isinstance(url_data, str):
+        names.extend(key for key, _value in parse_qsl(urlparse(url_data).query, keep_blank_values=True))
     if isinstance(url_data, dict):
-        return [item.get("key") for item in url_data.get("query") or [] if item.get("key")]
-    return []
+        names.extend(item.get("key") for item in url_data.get("query") or [] if item.get("key"))
+        raw = url_data.get("raw")
+        if raw:
+            names.extend(key for key, _value in parse_qsl(urlparse(str(raw)).query, keep_blank_values=True))
+    return sorted({str(name) for name in names if name})
+
+
+def _safe_url_path(url: str, additional_query_names=None) -> str:
+    parsed = urlparse(str(url or ""))
+    path = parsed.path or "/"
+    path = re.sub(r"^/?:?\{\{[^}]+\}\}", "", path) or "/"
+    names = [key for key, _value in parse_qsl(parsed.query, keep_blank_values=True)]
+    names.extend(additional_query_names or [])
+    return _path_with_query_names(path, names)
+
+
+def _path_with_query_names(path: str, names) -> str:
+    safe_names = sorted({str(name) for name in names or [] if name})
+    if not safe_names:
+        return path or "/"
+    return f"{path or '/'}?{urlencode([(name, '') for name in safe_names])}"
 
 
 def _headers_have_auth(headers):

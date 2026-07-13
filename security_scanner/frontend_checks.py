@@ -16,18 +16,51 @@ from .secret_utils import redact_secret, redact_text
 # PASSIVE: local source/bundle parsing only. No network calls are made here.
 
 DEFAULT_EXTENSIONS = {
-    ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".vue", ".svelte",
-    ".astro", ".html", ".htm", ".json", ".env", ".yml", ".yaml",
+    ".js",
+    ".jsx",
+    ".ts",
+    ".tsx",
+    ".mjs",
+    ".cjs",
+    ".vue",
+    ".svelte",
+    ".astro",
+    ".html",
+    ".htm",
+    ".json",
+    ".env",
+    ".yml",
+    ".yaml",
 }
 
 DEFAULT_SKIP_DIRS = {
-    ".git", "node_modules", ".next", ".nuxt", "dist", "build", "coverage",
-    ".pytest_cache", "__pycache__", ".venv", "venv", "reports",
+    ".git",
+    "node_modules",
+    ".next",
+    ".nuxt",
+    "dist",
+    "build",
+    "coverage",
+    ".pytest_cache",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "reports",
 }
 
 SENSITIVE_STORAGE_WORDS = {
-    "result", "student", "password", "token", "enrollment", "grade", "marks",
-    "captcha", "session", "session_id", "private", "secret",
+    "result",
+    "student",
+    "password",
+    "token",
+    "enrollment",
+    "grade",
+    "marks",
+    "captcha",
+    "session",
+    "session_id",
+    "private",
+    "secret",
 }
 
 SUPABASE_URL_RE = re.compile(r"https://[a-z0-9-]+\.supabase\.co", re.IGNORECASE)
@@ -152,7 +185,9 @@ def classify_api_routes(routes: Iterable[str], source: str = "frontend_static") 
                 attack_class=attack_class,
                 observed_evidence=f"Route `{route}` classified as `{risk}`.",
                 source=source,
-                severity="Medium" if risk in {"write_upload", "file_download_view", "credential_or_result_handling"} else "Info",
+                severity="Medium"
+                if risk in {"write_upload", "file_download_view", "credential_or_result_handling"}
+                else "Info",
                 confidence="Medium",
                 evidence_strength="direct_code" if source == "frontend_static" else "inferred",
                 proof_level="P0",
@@ -160,7 +195,9 @@ def classify_api_routes(routes: Iterable[str], source: str = "frontend_static") 
                 missing_controls=_route_missing_controls(risk),
                 remediation=_route_remediation(risk),
                 owner="backend",
-                priority="P2" if risk in {"write_upload", "file_download_view", "credential_or_result_handling"} else "P3",
+                priority="P2"
+                if risk in {"write_upload", "file_download_view", "credential_or_result_handling"}
+                else "P3",
                 metadata={"route": route, "route_risk": risk},
             )
         )
@@ -196,7 +233,11 @@ def _scan_supabase(source: SourceFile) -> list[ObservedFinding]:
         context = _line_context(text, key_match.start())
         key_class = classify_supabase_key(key, context)
         severity = "Critical" if key_class == "service_role_or_private" else "Low"
-        title = "Supabase private/service_role key exposed client-side" if severity == "Critical" else "Supabase anon/publishable key exposed client-side"
+        title = (
+            "Supabase private/service_role key exposed client-side"
+            if severity == "Critical"
+            else "Supabase anon/publishable key exposed client-side"
+        )
         findings.append(
             ObservedFinding(
                 finding_id=f"supabase-key-{_slug(source.relative)}-{key_match.start()}",
@@ -221,7 +262,9 @@ def _scan_supabase(source: SourceFile) -> list[ObservedFinding]:
             )
         )
 
-    if re.search(r"(?i)Authorization['\"]?\s*[:=]\s*['\"]?Bearer", text) and ("supabase" in text.lower() or JWT_RE.search(text)):
+    if re.search(r"(?i)Authorization['\"]?\s*[:=]\s*['\"]?Bearer", text) and (
+        "supabase" in text.lower() or JWT_RE.search(text)
+    ):
         findings.append(
             ObservedFinding(
                 finding_id=f"authorization-bearer-supabase-{_slug(source.relative)}",
@@ -316,8 +359,14 @@ def _scan_browser_storage(source: SourceFile) -> list[ObservedFinding]:
                 confidence="High",
                 evidence_strength="direct_code",
                 proof_level="P0",
-                impact=["data_exposure", "account_takeover"] if "token" in key.lower() or "password" in key.lower() else ["data_exposure"],
-                missing_controls=["Server-side session storage", "short-lived in-memory/session storage", "XSS-resistant token handling"],
+                impact=["data_exposure", "account_takeover"]
+                if "token" in key.lower() or "password" in key.lower()
+                else ["data_exposure"],
+                missing_controls=[
+                    "Server-side session storage",
+                    "short-lived in-memory/session storage",
+                    "XSS-resistant token handling",
+                ],
                 remediation=(
                     "Do not persist student/result/private data or secrets in localStorage. "
                     "Use server-side sessions, HttpOnly cookies, or short-lived memory/sessionStorage where appropriate."
@@ -366,7 +415,11 @@ def _scan_document_viewers(source: SourceFile) -> list[ObservedFinding]:
                 confidence="Medium",
                 evidence_strength="direct_code",
                 impact=["file_disclosure", "data_exposure"],
-                missing_controls=["Private first-party viewer", "short-lived signed URLs", "no third-party URL sharing"],
+                missing_controls=[
+                    "Private first-party viewer",
+                    "short-lived signed URLs",
+                    "no third-party URL sharing",
+                ],
                 remediation="Avoid sending private file URLs to third-party viewers. Use first-party rendering or short-lived signed URLs with no sensitive query data.",
                 owner="frontend",
                 priority="P2",
@@ -385,7 +438,9 @@ def _scan_hardcoded_api_urls(source: SourceFile) -> list[ObservedFinding]:
             continue
         if any(host in parsed.netloc.lower() for host in ("sentry.io", "supabase.co")):
             continue
-        if "/api" in parsed.path.lower() or parsed.netloc.lower().endswith((".vercel.app", ".onrender.com", ".azurewebsites.net", ".herokuapp.com", ".railway.app")):
+        if "/api" in parsed.path.lower() or parsed.netloc.lower().endswith(
+            (".vercel.app", ".onrender.com", ".azurewebsites.net", ".herokuapp.com", ".railway.app")
+        ):
             urls.append(url.rstrip(".,;\"'`)]}"))
     if urls:
         findings.append(
@@ -428,12 +483,13 @@ def _iter_source_files(root: Path) -> Iterable[SourceFile]:
 
 def _is_test_or_fixture_path(path: Path) -> bool:
     lowered_parts = [part.lower() for part in path.parts]
-    if any(part in {"tests", "test", "__tests__", "fixtures", "fixture", "examples", "example"} for part in lowered_parts):
+    if any(
+        part in {"tests", "test", "__tests__", "fixtures", "fixture", "examples", "example"} for part in lowered_parts
+    ):
         return True
     name = path.name.lower()
-    return (
-        name.startswith("test_")
-        or name.endswith((".test.js", ".test.jsx", ".test.ts", ".test.tsx", ".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx"))
+    return name.startswith("test_") or name.endswith(
+        (".test.js", ".test.jsx", ".test.ts", ".test.tsx", ".spec.js", ".spec.jsx", ".spec.ts", ".spec.tsx")
     )
 
 
@@ -441,7 +497,12 @@ def _supabase_key_matches(text: str) -> Iterable[re.Match[str]]:
     combined = re.compile(rf"(?P<key>{SUPABASE_KEY_RE.pattern}|{JWT_RE.pattern})", re.IGNORECASE)
     for match in combined.finditer(text or ""):
         context = _window(text, match.start(), match.end(), 140).lower()
-        if "supabase" in context or "apikey" in context or "authorization" in context or match.group("key").lower().startswith("sb_"):
+        if (
+            "supabase" in context
+            or "apikey" in context
+            or "authorization" in context
+            or match.group("key").lower().startswith("sb_")
+        ):
             yield match
 
 
@@ -482,7 +543,7 @@ def _line_context(text: str, offset: int) -> str:
 
 
 def _window(text: str, start: int, end: int, size: int) -> str:
-    return text[max(0, start - size):min(len(text), end + size)]
+    return text[max(0, start - size) : min(len(text), end + size)]
 
 
 def _slug(value: str) -> str:
@@ -505,7 +566,13 @@ def _route_impact(route_risk: str) -> list[str]:
 def _route_missing_controls(route_risk: str) -> list[str]:
     common = ["auth-required verification", "cache-control on sensitive responses"]
     if route_risk == "write_upload":
-        return common + ["MIME validation", "magic-byte validation", "file size limits", "signed URL expiry", "object key unpredictability"]
+        return common + [
+            "MIME validation",
+            "magic-byte validation",
+            "file size limits",
+            "signed URL expiry",
+            "object key unpredictability",
+        ]
     if route_risk == "file_download_view":
         return common + ["object-level authorization", "short-lived signed URLs", "IDOR checks with owned objects only"]
     if route_risk == "credential_or_result_handling":
@@ -524,7 +591,9 @@ def _route_remediation(route_risk: str) -> str:
         return "Require auth or strong anti-automation controls, apply rate limits, bind CAPTCHA/session IDs, and return generic errors."
     if route_risk == "profile_user_enumeration":
         return "Avoid user/enrollment enumeration through status, timing, or error differences; require auth for private profile data."
-    return "Inventory the route and verify authentication, authorization, CORS, cache control, and content type behavior."
+    return (
+        "Inventory the route and verify authentication, authorization, CORS, cache control, and content type behavior."
+    )
 
 
 def _dedupe_findings(findings: list[ObservedFinding]) -> list[ObservedFinding]:

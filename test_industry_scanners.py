@@ -50,7 +50,9 @@ def test_sensitive_json_keys_are_recursive_and_not_text_based():
 
 def test_sensitive_api_response_scanner_confirms_json_only():
     body = json.dumps({"id": 1, "security": {"resetToken": "secret"}})
-    client = FakeClient(lambda method, url, **kwargs: FakeResponse(200, body, {"Content-Type": "application/json"}, url))
+    client = FakeClient(
+        lambda method, url, **kwargs: FakeResponse(200, body, {"Content-Type": "application/json"}, url)
+    )
 
     findings = scan_sensitive_api_responses(client, BASE, ["/me"])
 
@@ -121,7 +123,9 @@ def test_cors_critical_when_sensitive_json_data_is_returned():
 
 
 def test_mass_assignment_skips_without_state_change_permission():
-    client = FakeClient(lambda method, url, **kwargs: FakeResponse(200, "{}", {"Content-Type": "application/json"}, url))
+    client = FakeClient(
+        lambda method, url, **kwargs: FakeResponse(200, "{}", {"Content-Type": "application/json"}, url)
+    )
 
     findings = scan_mass_assignment(client, BASE, ["/me"])
 

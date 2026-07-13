@@ -78,20 +78,22 @@ def test_wordpress_finding_maps_to_wordpress_scanner():
 
 
 def test_exposed_admin_and_swagger_contribute_to_metasploit_summary():
-    findings = finalize_findings([
-        make_finding(
-            title="Admin interface reachable: /admin",
-            category="Exposure",
-            evidence="Admin path returned a login page with admin-specific markers",
-            url=f"{BASE}/admin",
-        ),
-        make_finding(
-            title="API documentation exposed: /swagger",
-            category="API Security",
-            evidence="Swagger UI markers found in HTML",
-            url=f"{BASE}/swagger",
-        ),
-    ])
+    findings = finalize_findings(
+        [
+            make_finding(
+                title="Admin interface reachable: /admin",
+                category="Exposure",
+                evidence="Admin path returned a login page with admin-specific markers",
+                url=f"{BASE}/admin",
+            ),
+            make_finding(
+                title="API documentation exposed: /swagger",
+                category="API Security",
+                evidence="Swagger UI markers found in HTML",
+                url=f"{BASE}/swagger",
+            ),
+        ]
+    )
 
     summary = build_metasploit_risk_summary(findings)
     module_paths = set(summary["matched_module_paths"])

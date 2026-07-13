@@ -76,7 +76,10 @@ def mask_secret(value) -> str:
 def resolve_env_placeholders(value):
     """Resolve `${ENV_NAME}` placeholders in nested config values."""
     if isinstance(value, str):
-        return ENV_PLACEHOLDER.sub(lambda match: os.environ.get(match.group(1), ""), value)
+        return ENV_PLACEHOLDER.sub(
+            lambda match: os.environ.get(match.group(1), match.group(0)),
+            value,
+        )
     if isinstance(value, list):
         return [resolve_env_placeholders(item) for item in value]
     if isinstance(value, dict):
@@ -135,8 +138,7 @@ def json_field_present(data, field):
     return _json_field_present(data, field)
 
 
-def verify_authentication(client, api_base_url, verify_endpoint, expected_status=200,
-                          expected_json_fields=None):
+def verify_authentication(client, api_base_url, verify_endpoint, expected_status=200, expected_json_fields=None):
     """Verify that an auth profile returns expected JSON API data."""
     if not verify_endpoint:
         return {

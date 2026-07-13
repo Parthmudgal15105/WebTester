@@ -41,22 +41,24 @@ def scan_open_redirect(client, base_url, redirect_params):
 
             location_host = parsed_location.netloc.lower()
             if location_host == "evil-attacker-site.com" and location_host != base_host:
-                findings.append(Finding(
-                    title=f"Open redirect via '{param}' on {page}",
-                    severity="Medium",
-                    category="Open Redirect",
-                    description="Application returned a redirect Location header to an attacker-controlled external domain.",
-                    evidence=f"Status: {res.status_code}\nLocation: {location}\nParam: {param}",
-                    recommendation="Validate redirect URLs against an allowlist and prefer relative redirect targets.",
-                    url=url,
-                    confidence="High",
-                    status="confirmed",
-                    response_type="redirect",
-                    false_positive_risk="Low",
-                    cwe_id="CWE-601",
-                    owasp_category="A01:2021 Broken Access Control",
-                    verification_steps=[f"curl -I '{url}'"],
-                ))
+                findings.append(
+                    Finding(
+                        title=f"Open redirect via '{param}' on {page}",
+                        severity="Medium",
+                        category="Open Redirect",
+                        description="Application returned a redirect Location header to an attacker-controlled external domain.",
+                        evidence=f"Status: {res.status_code}\nLocation: {location}\nParam: {param}",
+                        recommendation="Validate redirect URLs against an allowlist and prefer relative redirect targets.",
+                        url=url,
+                        confidence="High",
+                        status="confirmed",
+                        response_type="redirect",
+                        false_positive_risk="Low",
+                        cwe_id="CWE-601",
+                        owasp_category="A01:2021 Broken Access Control",
+                        verification_steps=[f"curl -I '{url}'"],
+                    )
+                )
                 break
 
     return findings

@@ -17,20 +17,22 @@ def scan_csp(client, base_url):
 
     csp = res.headers.get("Content-Security-Policy", "")
     if not csp:
-        return [Finding(
-            title="Content Security Policy missing",
-            severity="Medium",
-            category="Content Security Policy",
-            description="The response does not set a Content-Security-Policy header.",
-            evidence=f"URL: {base_url}\nStatus: {res.status_code}\nContent-Type: {res.headers.get('Content-Type', '')}",
-            recommendation="Set a restrictive CSP with script-src nonces/hashes, object-src 'none', and frame-ancestors.",
-            url=base_url,
-            confidence="High",
-            status="confirmed",
-            response_type="headers",
-            cwe_id="CWE-693",
-            metadata={"method": "GET", "business_criticality": "medium"},
-        )]
+        return [
+            Finding(
+                title="Content Security Policy missing",
+                severity="Medium",
+                category="Content Security Policy",
+                description="The response does not set a Content-Security-Policy header.",
+                evidence=f"URL: {base_url}\nStatus: {res.status_code}\nContent-Type: {res.headers.get('Content-Type', '')}",
+                recommendation="Set a restrictive CSP with script-src nonces/hashes, object-src 'none', and frame-ancestors.",
+                url=base_url,
+                confidence="High",
+                status="confirmed",
+                response_type="headers",
+                cwe_id="CWE-693",
+                metadata={"method": "GET", "business_criticality": "medium"},
+            )
+        ]
 
     directives = _parse_csp(csp)
     issues = []
@@ -54,20 +56,22 @@ def scan_csp(client, base_url):
         issues.append("frame-ancestors missing")
 
     if issues:
-        findings.append(Finding(
-            title="Content Security Policy is weak",
-            severity="Medium",
-            category="Content Security Policy",
-            description="The CSP exists but includes unsafe directives or missing protections.",
-            evidence=f"Issues: {issues}\nCSP: {csp}",
-            recommendation="Remove unsafe-inline/unsafe-eval/wildcards, set object-src 'none', and define frame-ancestors.",
-            url=base_url,
-            confidence="High",
-            status="confirmed",
-            response_type="headers",
-            cwe_id="CWE-693",
-            metadata={"method": "GET", "business_criticality": "medium"},
-        ))
+        findings.append(
+            Finding(
+                title="Content Security Policy is weak",
+                severity="Medium",
+                category="Content Security Policy",
+                description="The CSP exists but includes unsafe directives or missing protections.",
+                evidence=f"Issues: {issues}\nCSP: {csp}",
+                recommendation="Remove unsafe-inline/unsafe-eval/wildcards, set object-src 'none', and define frame-ancestors.",
+                url=base_url,
+                confidence="High",
+                status="confirmed",
+                response_type="headers",
+                cwe_id="CWE-693",
+                metadata={"method": "GET", "business_criticality": "medium"},
+            )
+        )
 
     return findings
 

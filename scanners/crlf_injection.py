@@ -30,15 +30,19 @@ def scan_crlf_injection(client, base_url):
                 continue
 
             if "injected-header" in {k.lower() for k in res.headers.keys()}:
-                findings.append(Finding(
-                    title=f"CRLF injection on {path}",
-                    severity="High", category="CRLF Injection",
-                    description="CRLF characters in input inject HTTP headers.",
-                    evidence=f"Injected header found in response",
-                    recommendation="Strip \\r\\n from all user input used in headers.",
-                    url=url, cwe_id="CWE-113",
-                    owasp_category="A03:2021 Injection",
-                ))
+                findings.append(
+                    Finding(
+                        title=f"CRLF injection on {path}",
+                        severity="High",
+                        category="CRLF Injection",
+                        description="CRLF characters in input inject HTTP headers.",
+                        evidence=f"Injected header found in response",
+                        recommendation="Strip \\r\\n from all user input used in headers.",
+                        url=url,
+                        cwe_id="CWE-113",
+                        owasp_category="A03:2021 Injection",
+                    )
+                )
                 return findings  # One finding is enough
 
     return findings

@@ -1,0 +1,47 @@
+# Generic, sanitized WebTester configuration. Copy to config.yaml before use.
+target:
+  frontend_url: "https://authorized.example"
+  api_base_url: "https://api.authorized.example"
+  allowed_hosts: ["authorized.example", "api.authorized.example"]
+  allowed_auth_domains: ["api.authorized.example"]
+
+scanner:
+  timeout: 10
+  connect_timeout: 3
+  read_timeout: 10
+  max_redirects: 3
+  max_response_bytes: 2000000
+  global_request_limit: 500
+  per_host_request_limit: 400
+  per_endpoint_request_limit: 25
+  concurrency_limit: 4
+  scan_deadline_seconds: 900
+  delay_seconds: 0.25
+  jitter_seconds: 0
+  max_retries: 2
+  verify_ssl: true
+  safe_mode: true
+  allow_private_targets: false
+  allow_state_changing_requests: false
+
+auth:
+  enabled: false
+  profile: "anonymous"
+  verify_endpoint: ""
+  expected_status: 200
+  expected_json_fields: []
+  protected_endpoints: []
+
+auth_profiles:
+  anonymous: {headers: {}, cookies: {}}
+
+backend_discovery: {enabled: true, max_js_files: 20, max_discovered_targets: 30}
+api: {endpoints: []}
+paths: {sensitive: ["/.env", "/.git/config", "/openapi.json"]}
+policy:
+  minimum_severity: "High"
+  statuses: ["confirmed"]
+  minimum_confidence: "Medium"
+  new_findings_only: false
+  fail_on_scan_errors: false
+  suppressions: []

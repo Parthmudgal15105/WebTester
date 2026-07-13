@@ -3,10 +3,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
-import requests
-
+from core.http_client import HttpClient
 from .frontend_checks import classify_api_route
 from .models import ObservedFinding
 
@@ -24,28 +23,40 @@ class SafeHttpResult:
     error: str = ""
 
 
-class SafeHttpClient:
-    def __init__(self, timeout: float = 8.0, verify_ssl: bool = True, user_agent: str = "WebTester-SafeScanner/0.1"):
-        self.timeout = timeout
-        self.verify_ssl = verify_ssl
-        self.session = requests.Session()
-        self.session.headers.update({"User-Agent": user_agent})
+class SafeHttpClient(HttpClient):
+    """Compatibility adapter over the canonical hardened transport."""
+
+    def __init__(
+        self,
+        timeout: float = 8.0,
+        verify_ssl: bool = True,
+        user_agent: str = "WebTester-SafeScanner/2.1",
+        allowed_hosts=None,
+        allow_private_targets: bool = False,
+    ):
+        super().__init__(
+            timeout=timeout,
+            delay_seconds=0.2,
+            verify_ssl=verify_ssl,
+            user_agent=user_agent,
+            allowed_hosts=allowed_hosts,
+            allow_private_targets=allow_private_targets,
+        )
 
     def request(self, method: str, url: str) -> SafeHttpResult:
         method = method.upper()
         if method not in {"HEAD", "OPTIONS", "GET"}:
-            return SafeHttpResult(route=url, method=method, status_code=None, headers={}, error="method blocked by safe scanner")
-        try:
-            response = self.session.request(
-                method,
-                url,
-                timeout=self.timeout,
-                allow_redirects=False,
-                verify=self.verify_ssl,
+            return SafeHttpResult(
+                route=url, method=method, status_code=None, headers={}, error="method blocked by safe scanner"
             )
-            return SafeHttpResult(route=url, method=method, status_code=response.status_code, headers=dict(response.headers))
-        except requests.RequestException as exc:
-            return SafeHttpResult(route=url, method=method, status_code=None, headers={}, error=f"{type(exc).__name__}: {exc}")
+        response = super().request(method, url, allow_redirects=False)
+        if response is None:
+            return SafeHttpResult(
+                route=url, method=method, status_code=None, headers={}, error="request blocked or failed"
+            )
+        return SafeHttpResult(
+            route=url, method=method, status_code=response.status_code, headers=dict(response.headers)
+        )
 
 
 def run_safe_api_checks(
@@ -56,7 +67,7 @@ def run_safe_api_checks(
 ) -> list[ObservedFinding]:
     if not base_url or not routes:
         return []
-    client = client or SafeHttpClient()
+    client = client or SafeHttpClient(allowed_hosts=[urlparse(base_url).hostname or ""])
     known_sensitive_routes = known_sensitive_routes or set()
     findings: list[ObservedFinding] = []
 
@@ -185,7 +196,9 @@ def _request(client: Any, method: str, url: str) -> SafeHttpResult:
         response = client.request(method, url)
         if response is None:
             return SafeHttpResult(url, method, None, {}, "no response")
-        return SafeHttpResult(url, method, getattr(response, "status_code", None), dict(getattr(response, "headers", {}) or {}))
+        return SafeHttpResult(
+            url, method, getattr(response, "status_code", None), dict(getattr(response, "headers", {}) or {})
+        )
     except Exception as exc:
         return SafeHttpResult(url, method, None, {}, f"{type(exc).__name__}: {exc}")
 
@@ -245,7 +258,9 @@ def _security_header_findings(route: str, result: SafeHttpResult) -> list[Observ
     return findings
 
 
-def _auth_cache_findings(route: str, route_risk: str, head: SafeHttpResult, get: SafeHttpResult | None) -> list[ObservedFinding]:
+def _auth_cache_findings(
+    route: str, route_risk: str, head: SafeHttpResult, get: SafeHttpResult | None
+) -> list[ObservedFinding]:
     findings = []
     response = get or head
     status = response.status_code
@@ -263,7 +278,9 @@ def _auth_cache_findings(route: str, route_risk: str, head: SafeHttpResult, get:
                 confidence="Medium",
                 evidence_strength="safe_active",
                 proof_level="P1",
-                impact=["data_exposure", "file_disclosure"] if route_risk == "file_download_view" else ["data_exposure", "account_takeover"],
+                impact=["data_exposure", "file_disclosure"]
+                if route_risk == "file_download_view"
+                else ["data_exposure", "account_takeover"],
                 missing_controls=["auth-required check", "object-level authorization"],
                 remediation="Require authentication and object-level authorization before returning sensitive data.",
                 owner="backend",
@@ -273,7 +290,11 @@ def _auth_cache_findings(route: str, route_risk: str, head: SafeHttpResult, get:
         )
     if sensitive:
         cache_control = headers.get("cache-control", "")
-        if status is not None and status < 500 and not re.search(r"\b(no-store|private)\b", cache_control, re.IGNORECASE):
+        if (
+            status is not None
+            and status < 500
+            and not re.search(r"\b(no-store|private)\b", cache_control, re.IGNORECASE)
+        ):
             findings.append(
                 ObservedFinding(
                     finding_id=f"sensitive-route-cache-control-{_slug(route)}",
@@ -328,4 +349,3 @@ def _lower_headers(headers: dict[str, str]) -> dict[str, str]:
 
 def _slug(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9]+", "-", value).strip("-").lower()[:80] or "route"
-

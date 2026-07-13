@@ -22,32 +22,36 @@ SCENARIOS = {
 
 def scan_race_condition_templates(enabled=False, scenarios=None):
     if not enabled:
-        return [Finding(
-            title="Race-condition tests disabled by policy",
+        return [
+            Finding(
+                title="Race-condition tests disabled by policy",
+                severity="Info",
+                category="Race Condition",
+                description="Controlled duplicate-request tests are disabled by default and should run only in staging or with explicit authorization.",
+                evidence="Enable race_condition.enabled=true for a staging run after configuring disposable workflows.",
+                recommendation="Use the generated scenarios as manual/staging test plans for idempotency and locking controls.",
+                confidence="High",
+                status="informational",
+                response_type="test_plan",
+                false_positive_risk="Low",
+                cwe_id="CWE-362",
+            )
+        ]
+
+    selected = scenarios or list(SCENARIOS.keys())
+    evidence = "\n".join(f"- {name}: {SCENARIOS.get(name, name)}" for name in selected)
+    return [
+        Finding(
+            title="Race-condition controlled test plan",
             severity="Info",
             category="Race Condition",
-            description="Controlled duplicate-request tests are disabled by default and should run only in staging or with explicit authorization.",
-            evidence="Enable race_condition.enabled=true for a staging run after configuring disposable workflows.",
-            recommendation="Use the generated scenarios as manual/staging test plans for idempotency and locking controls.",
+            description="Run these duplicate-request tests only with disposable state and explicit authorization.",
+            evidence=evidence,
+            recommendation="Execute controlled concurrent requests in staging and confirm server-side idempotency, locks, and transaction boundaries.",
             confidence="High",
             status="informational",
             response_type="test_plan",
             false_positive_risk="Low",
             cwe_id="CWE-362",
-        )]
-
-    selected = scenarios or list(SCENARIOS.keys())
-    evidence = "\n".join(f"- {name}: {SCENARIOS.get(name, name)}" for name in selected)
-    return [Finding(
-        title="Race-condition controlled test plan",
-        severity="Info",
-        category="Race Condition",
-        description="Run these duplicate-request tests only with disposable state and explicit authorization.",
-        evidence=evidence,
-        recommendation="Execute controlled concurrent requests in staging and confirm server-side idempotency, locks, and transaction boundaries.",
-        confidence="High",
-        status="informational",
-        response_type="test_plan",
-        false_positive_risk="Low",
-        cwe_id="CWE-362",
-    )]
+        )
+    ]

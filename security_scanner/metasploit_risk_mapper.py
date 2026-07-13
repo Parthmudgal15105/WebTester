@@ -5,13 +5,12 @@ import ipaddress
 import json
 import re
 import socket
-import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse, urlunparse
 
-import requests
+from core.http_client import HttpClient
 
 from .metasploit_indexer import TECHNOLOGY_KEYWORDS, load_index
 
@@ -98,8 +97,8 @@ TECH_ALIASES = {
 }
 
 
-class SafeHttpClient:
-    """Small GET-only client for the risk mapper."""
+class SafeHttpClient(HttpClient):
+    """Metadata-mapper adapter over the canonical hardened transport."""
 
     def __init__(
         self,
@@ -108,43 +107,33 @@ class SafeHttpClient:
         max_requests: int = 32,
         user_agent: str = "WebTester-MetasploitRiskMapper/1.0",
         verify_ssl: bool = True,
+        allowed_hosts: list[str] | None = None,
+        allow_private_targets: bool = False,
     ) -> None:
-        self.timeout = timeout
-        self.delay_seconds = delay_seconds
         self.max_requests = max_requests
-        self.verify_ssl = verify_ssl
-        self.request_count = 0
         self.check_log: list[dict[str, Any]] = []
-        self.session = requests.Session()
-        self.session.headers.update({
-            "User-Agent": user_agent,
-            "Accept": "text/html,application/json,text/plain,*/*;q=0.8",
-        })
+        super().__init__(
+            timeout=timeout,
+            delay_seconds=delay_seconds,
+            user_agent=user_agent,
+            verify_ssl=verify_ssl,
+            allowed_hosts=allowed_hosts,
+            allow_private_targets=allow_private_targets,
+            global_request_limit=max_requests,
+            per_host_request_limit=max_requests,
+            per_endpoint_request_limit=2,
+        )
 
     def request(self, method: str, url: str, **kwargs: Any):
         method = (method or "GET").upper()
         if method not in {"GET", "HEAD"}:
             raise ValueError("Metasploit Risk Mapper only permits GET and HEAD requests")
-        if self.request_count >= self.max_requests:
-            self.check_log.append({"method": method, "url": url, "blocked": "max_requests"})
+        response = super().request(method, url, allow_redirects=False, **kwargs)
+        if response is None:
+            self.check_log.append({"method": method, "url": url, "blocked_or_failed": True})
             return None
-        self.request_count += 1
-        if self.delay_seconds:
-            time.sleep(self.delay_seconds)
-        try:
-            response = self.session.request(
-                method,
-                url,
-                timeout=self.timeout,
-                allow_redirects=False,
-                verify=self.verify_ssl,
-                **kwargs,
-            )
-            self.check_log.append({"method": method, "url": url, "status_code": response.status_code})
-            return response
-        except requests.RequestException as exc:
-            self.check_log.append({"method": method, "url": url, "error": f"{type(exc).__name__}: {exc}"})
-            return None
+        self.check_log.append({"method": method, "url": url, "status_code": response.status_code})
+        return response
 
 
 def run_metasploit_risk_mapper(
@@ -218,7 +207,12 @@ def fingerprint_target(
 ) -> dict[str, Any]:
     target = normalize_target_url(raw_url)
     assert_public_target(target, allow_private_targets=allow_private_targets)
-    http = client or SafeHttpClient(timeout=timeout, delay_seconds=delay_seconds)
+    http = client or SafeHttpClient(
+        timeout=timeout,
+        delay_seconds=delay_seconds,
+        allowed_hosts=[urlparse(target).hostname or ""],
+        allow_private_targets=allow_private_targets,
+    )
     paths = list(SAFE_PATHS)
     if mode == "deep-safe":
         paths.extend(path for path in DEEP_SAFE_EXTRA_PATHS if path not in paths)
@@ -253,9 +247,7 @@ def fingerprint_target(
         fingerprint["security_headers"] = {
             name: headers.get(name, "") for name in SECURITY_HEADERS if headers.get(name)
         }
-        fingerprint["missing_security_headers"] = [
-            name for name in SECURITY_HEADERS if not headers.get(name)
-        ]
+        fingerprint["missing_security_headers"] = [name for name in SECURITY_HEADERS if not headers.get(name)]
         fingerprint["cookies"] = _cookie_observations(root)
         _detect_technologies_from_response(fingerprint, root, "root response")
 
@@ -285,7 +277,9 @@ def fingerprint_from_metadata(
         normalized = _normalize_tech(tech)
         items = value if isinstance(value, list) else [value]
         version_data[normalized] = [
-            item if isinstance(item, dict) else {"version": str(item), "source": "user-provided", "confidence": "Medium"}
+            item
+            if isinstance(item, dict)
+            else {"version": str(item), "source": "user-provided", "confidence": "Medium"}
             for item in items
             if item
         ]
@@ -351,22 +345,24 @@ def match_metasploit_modules(
         safe_to_execute = execution_policy == "safe_http_check"
         recommended_fix = _recommended_fix(module, evidence)
         badges = _module_badges(module, category, execution_policy, evidence)
-        scored.append({
-            "module_path": module.get("module_path", ""),
-            "name": module.get("name", ""),
-            "category": category,
-            "matched_evidence": evidence,
-            "probability": probability,
-            "confidence": confidence,
-            "safe_to_execute": safe_to_execute,
-            "execution_policy": execution_policy,
-            "reason": reason,
-            "recommended_fix": recommended_fix,
-            "badges": badges,
-            "rank": module.get("rank", ""),
-            "cves": module.get("cves", []) or [],
-            "has_check_method": bool(module.get("check_method")),
-        })
+        scored.append(
+            {
+                "module_path": module.get("module_path", ""),
+                "name": module.get("name", ""),
+                "category": category,
+                "matched_evidence": evidence,
+                "probability": probability,
+                "confidence": confidence,
+                "safe_to_execute": safe_to_execute,
+                "execution_policy": execution_policy,
+                "reason": reason,
+                "recommended_fix": recommended_fix,
+                "badges": badges,
+                "rank": module.get("rank", ""),
+                "cves": module.get("cves", []) or [],
+                "has_check_method": bool(module.get("check_method")),
+            }
+        )
     scored.sort(key=lambda item: (-item["probability"], item["module_path"]))
     return scored[:max_matches]
 
@@ -374,13 +370,15 @@ def match_metasploit_modules(
 def build_findings(fingerprint: dict[str, Any]) -> list[dict[str, str]]:
     findings: list[dict[str, str]] = []
     if fingerprint.get("mode") != "metadata-only" and not fingerprint.get("tls_enabled"):
-        findings.append({
-            "title": "TLS is not enabled",
-            "severity": "Medium",
-            "evidence": "Target URL uses http://",
-            "impact": "Traffic can be observed or modified in transit.",
-            "fix": "Serve the application over HTTPS and redirect HTTP to HTTPS.",
-        })
+        findings.append(
+            {
+                "title": "TLS is not enabled",
+                "severity": "Medium",
+                "evidence": "Target URL uses http://",
+                "impact": "Traffic can be observed or modified in transit.",
+                "fix": "Serve the application over HTTPS and redirect HTTP to HTTPS.",
+            }
+        )
 
     missing = fingerprint.get("missing_security_headers", [])
     if missing:
@@ -389,89 +387,104 @@ def build_findings(fingerprint: dict[str, Any]) -> list[dict[str, str]]:
             severity = "High"
         elif len(missing) >= 3:
             severity = "Medium"
-        findings.append({
-            "title": "Security headers are missing",
-            "severity": severity,
-            "evidence": ", ".join(missing),
-            "impact": "Missing browser hardening headers can increase exposure to clickjacking, content sniffing, downgrade, or injection risks.",
-            "fix": "Set CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy where appropriate.",
-        })
+        findings.append(
+            {
+                "title": "Security headers are missing",
+                "severity": severity,
+                "evidence": ", ".join(missing),
+                "impact": "Missing browser hardening headers can increase exposure to clickjacking, content sniffing, downgrade, or injection risks.",
+                "fix": "Set CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, and Permissions-Policy where appropriate.",
+            }
+        )
 
-    weak_cookies = [
-        cookie for cookie in fingerprint.get("cookies", [])
-        if cookie.get("missing_flags")
-    ]
+    weak_cookies = [cookie for cookie in fingerprint.get("cookies", []) if cookie.get("missing_flags")]
     if weak_cookies:
-        findings.append({
-            "title": "Cookies missing security flags",
-            "severity": "Low",
-            "evidence": "; ".join(
-                f"{cookie.get('name')}: missing {','.join(cookie.get('missing_flags', []))}"
-                for cookie in weak_cookies[:5]
-            ),
-            "impact": "Session cookies without Secure, HttpOnly, or SameSite can be easier to steal or abuse.",
-            "fix": "Set Secure, HttpOnly, and SameSite=Lax or Strict on sensitive cookies.",
-        })
+        findings.append(
+            {
+                "title": "Cookies missing security flags",
+                "severity": "Low",
+                "evidence": "; ".join(
+                    f"{cookie.get('name')}: missing {','.join(cookie.get('missing_flags', []))}"
+                    for cookie in weak_cookies[:5]
+                ),
+                "impact": "Session cookies without Secure, HttpOnly, or SameSite can be easier to steal or abuse.",
+                "fix": "Set Secure, HttpOnly, and SameSite=Lax or Strict on sensitive cookies.",
+            }
+        )
 
     for observation in fingerprint.get("exposed_paths", []):
         path = observation.get("path", "")
         exposure_type = observation.get("type", "")
         if exposure_type == "env_file":
-            findings.append({
-                "title": ".env file exposed",
-                "severity": "Critical",
-                "evidence": observation.get("evidence", path),
-                "impact": "Environment files often contain database credentials, API keys, or signing secrets.",
-                "fix": "Remove the file from the web root, rotate exposed secrets, and deny dotfile access at the web server or CDN layer.",
-            })
+            findings.append(
+                {
+                    "title": ".env file exposed",
+                    "severity": "Critical",
+                    "evidence": observation.get("evidence", path),
+                    "impact": "Environment files often contain database credentials, API keys, or signing secrets.",
+                    "fix": "Remove the file from the web root, rotate exposed secrets, and deny dotfile access at the web server or CDN layer.",
+                }
+            )
         elif exposure_type == "git_config":
-            findings.append({
-                "title": ".git/config exposed",
-                "severity": "High",
-                "evidence": observation.get("evidence", path),
-                "impact": "Git metadata can reveal repository origins and may enable source disclosure if more Git objects are reachable.",
-                "fix": "Block access to .git paths and redeploy without repository metadata in the web root.",
-            })
+            findings.append(
+                {
+                    "title": ".git/config exposed",
+                    "severity": "High",
+                    "evidence": observation.get("evidence", path),
+                    "impact": "Git metadata can reveal repository origins and may enable source disclosure if more Git objects are reachable.",
+                    "fix": "Block access to .git paths and redeploy without repository metadata in the web root.",
+                }
+            )
         elif exposure_type in {"swagger", "openapi"}:
-            findings.append({
-                "title": "API documentation exposed",
-                "severity": "Medium",
-                "evidence": observation.get("evidence", path),
-                "impact": "Public API schemas reveal routes, parameters, models, and authentication surfaces.",
-                "fix": "Protect production API docs behind authentication, IP allowlists, or environment-based disabling.",
-            })
+            findings.append(
+                {
+                    "title": "API documentation exposed",
+                    "severity": "Medium",
+                    "evidence": observation.get("evidence", path),
+                    "impact": "Public API schemas reveal routes, parameters, models, and authentication surfaces.",
+                    "fix": "Protect production API docs behind authentication, IP allowlists, or environment-based disabling.",
+                }
+            )
         elif exposure_type == "admin_panel":
-            findings.append({
-                "title": "Administrative or login surface is public",
-                "severity": "Medium",
-                "evidence": observation.get("evidence", path),
-                "impact": "Public administration surfaces increase password attack, enumeration, and vulnerability exposure risk.",
-                "fix": "Require MFA, rate limits, strong monitoring, and IP allowlists for administrative interfaces.",
-            })
+            findings.append(
+                {
+                    "title": "Administrative or login surface is public",
+                    "severity": "Medium",
+                    "evidence": observation.get("evidence", path),
+                    "impact": "Public administration surfaces increase password attack, enumeration, and vulnerability exposure risk.",
+                    "fix": "Require MFA, rate limits, strong monitoring, and IP allowlists for administrative interfaces.",
+                }
+            )
         elif exposure_type == "wordpress_xmlrpc":
-            findings.append({
-                "title": "WordPress XML-RPC endpoint is reachable",
-                "severity": "Medium",
-                "evidence": observation.get("evidence", path),
-                "impact": "XML-RPC can increase brute-force and pingback abuse surface when enabled.",
-                "fix": "Disable XML-RPC if unused or restrict access and enforce rate limits.",
-            })
+            findings.append(
+                {
+                    "title": "WordPress XML-RPC endpoint is reachable",
+                    "severity": "Medium",
+                    "evidence": observation.get("evidence", path),
+                    "impact": "XML-RPC can increase brute-force and pingback abuse surface when enabled.",
+                    "fix": "Disable XML-RPC if unused or restrict access and enforce rate limits.",
+                }
+            )
         elif exposure_type == "wordpress_login":
-            findings.append({
-                "title": "WordPress login page is reachable",
-                "severity": "Low",
-                "evidence": observation.get("evidence", path),
-                "impact": "A public default login route increases authentication attack surface.",
-                "fix": "Use MFA, rate limiting, bot controls, and monitoring on WordPress login flows.",
-            })
+            findings.append(
+                {
+                    "title": "WordPress login page is reachable",
+                    "severity": "Low",
+                    "evidence": observation.get("evidence", path),
+                    "impact": "A public default login route increases authentication attack surface.",
+                    "fix": "Use MFA, rate limiting, bot controls, and monitoring on WordPress login flows.",
+                }
+            )
         elif exposure_type == "server_status":
-            findings.append({
-                "title": "Server status endpoint is reachable",
-                "severity": "High",
-                "evidence": observation.get("evidence", path),
-                "impact": "Status pages can reveal request paths, backend workers, client IPs, and server internals.",
-                "fix": "Disable public server-status or restrict it to trusted administrative networks.",
-            })
+            findings.append(
+                {
+                    "title": "Server status endpoint is reachable",
+                    "severity": "High",
+                    "evidence": observation.get("evidence", path),
+                    "impact": "Status pages can reveal request paths, backend workers, client IPs, and server internals.",
+                    "fix": "Disable public server-status or restrict it to trusted administrative networks.",
+                }
+            )
     return findings
 
 
@@ -488,14 +501,14 @@ def build_summary(
         "risk_level": _risk_level(overall),
         "technologies_detected": fingerprint.get("technologies_detected", []),
         "high_priority_findings": [
-            finding["title"]
-            for finding in findings
-            if finding.get("severity") in {"Critical", "High"}
+            finding["title"] for finding in findings if finding.get("severity") in {"Critical", "High"}
         ][:10],
     }
 
 
-def write_metasploit_risk_exports(report: dict[str, Any], output_dir: str | Path = "reports/metasploit-risk") -> dict[str, str]:
+def write_metasploit_risk_exports(
+    report: dict[str, Any], output_dir: str | Path = "reports/metasploit-risk"
+) -> dict[str, str]:
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     paths = {
@@ -548,13 +561,15 @@ def render_metasploit_risk_markdown(report: dict[str, Any]) -> str:
         lines.append(f"- **{finding.get('severity', 'Info')}** {finding.get('title', '')}: {finding.get('fix', '')}")
     if not report.get("findings"):
         lines.append("- No findings produced by safe fingerprinting.")
-    lines.extend([
-        "",
-        "## Safety",
-        "",
-        "- Metasploit is used as metadata only.",
-        "- Exploit, payload, post-exploitation, brute-force, shell upload, and destructive modules are never executed.",
-    ])
+    lines.extend(
+        [
+            "",
+            "## Safety",
+            "",
+            "- Metasploit is used as metadata only.",
+            "- Exploit, payload, post-exploitation, brute-force, shell upload, and destructive modules are never executed.",
+        ]
+    )
     return "\n".join(lines) + "\n"
 
 
@@ -565,15 +580,18 @@ def render_metasploit_risk_html(report: dict[str, Any]) -> str:
     module_rows = "\n".join(_module_row(module) for module in modules) or (
         "<tr><td colspan='7'>No module metadata matched the current fingerprint.</td></tr>"
     )
-    finding_rows = "\n".join(
-        "<tr><td>{severity}</td><td>{title}</td><td>{evidence}</td><td>{fix}</td></tr>".format(
-            severity=html.escape(finding.get("severity", "")),
-            title=html.escape(finding.get("title", "")),
-            evidence=html.escape(finding.get("evidence", "")),
-            fix=html.escape(finding.get("fix", "")),
+    finding_rows = (
+        "\n".join(
+            "<tr><td>{severity}</td><td>{title}</td><td>{evidence}</td><td>{fix}</td></tr>".format(
+                severity=html.escape(finding.get("severity", "")),
+                title=html.escape(finding.get("title", "")),
+                evidence=html.escape(finding.get("evidence", "")),
+                fix=html.escape(finding.get("fix", "")),
+            )
+            for finding in findings
         )
-        for finding in findings
-    ) or "<tr><td colspan='4'>No findings produced by safe fingerprinting.</td></tr>"
+        or "<tr><td colspan='4'>No findings produced by safe fingerprinting.</td></tr>"
+    )
     technologies = ", ".join(summary.get("technologies_detected", [])) or "None detected"
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -688,14 +706,16 @@ def _resolve_addresses(hostname: str) -> list[ipaddress._BaseAddress]:
 
 
 def _is_private_address(address: ipaddress._BaseAddress) -> bool:
-    return any([
-        address.is_private,
-        address.is_loopback,
-        address.is_link_local,
-        address.is_multicast,
-        address.is_reserved,
-        address.is_unspecified,
-    ])
+    return any(
+        [
+            address.is_private,
+            address.is_loopback,
+            address.is_link_local,
+            address.is_multicast,
+            address.is_reserved,
+            address.is_unspecified,
+        ]
+    )
 
 
 def _headers_dict(response: Any) -> dict[str, str]:
@@ -747,11 +767,19 @@ def _detect_technologies_from_response(fingerprint: dict[str, Any], response: An
     _detect_header_technology(fingerprint, "nginx", server, r"nginx/?\s*([0-9]+(?:\.[0-9]+){1,3})?", source)
     _detect_header_technology(fingerprint, "iis", server, r"microsoft-iis/?\s*([0-9]+(?:\.[0-9]+){1,3})?", source)
     _detect_header_technology(fingerprint, "tomcat", server, r"tomcat/?\s*([0-9]+(?:\.[0-9]+){1,3})?", source)
-    _detect_header_technology(fingerprint, "jenkins", headers.get("x-jenkins", ""), r"([0-9]+(?:\.[0-9]+){1,3})", "X-Jenkins header")
-    _detect_header_technology(fingerprint, "php", powered_by, r"php/?\s*([0-9]+(?:\.[0-9]+){1,3})?", "X-Powered-By header")
+    _detect_header_technology(
+        fingerprint, "jenkins", headers.get("x-jenkins", ""), r"([0-9]+(?:\.[0-9]+){1,3})", "X-Jenkins header"
+    )
+    _detect_header_technology(
+        fingerprint, "php", powered_by, r"php/?\s*([0-9]+(?:\.[0-9]+){1,3})?", "X-Powered-By header"
+    )
     _detect_header_technology(fingerprint, "express", powered_by, r"express", "X-Powered-By header")
-    _detect_header_technology(fingerprint, "next.js", powered_by, r"next\.?js/?\s*([0-9]+(?:\.[0-9]+){1,3})?", "X-Powered-By header")
-    _detect_header_technology(fingerprint, "asp.net", powered_by, r"asp\.net/?\s*([0-9]+(?:\.[0-9]+){1,3})?", "X-Powered-By header")
+    _detect_header_technology(
+        fingerprint, "next.js", powered_by, r"next\.?js/?\s*([0-9]+(?:\.[0-9]+){1,3})?", "X-Powered-By header"
+    )
+    _detect_header_technology(
+        fingerprint, "asp.net", powered_by, r"asp\.net/?\s*([0-9]+(?:\.[0-9]+){1,3})?", "X-Powered-By header"
+    )
 
     wordpress = re.search(r"""(?is)<meta[^>]+name=["']generator["'][^>]+content=["']WordPress\s+([^"']+)["']""", body)
     if wordpress:
@@ -768,12 +796,12 @@ def _detect_technologies_from_response(fingerprint: dict[str, Any], response: An
     joomla = re.search(r"""(?is)<meta[^>]+name=["']generator["'][^>]+content=["']Joomla!?\s*([^"']*)["']""", body)
     if joomla:
         _add_technology(fingerprint, "joomla", "generator meta", joomla.group(1).strip())
-    elif "/media/system/js/" in body_lower or "content=\"joomla" in body_lower:
+    elif "/media/system/js/" in body_lower or 'content="joomla' in body_lower:
         _add_technology(fingerprint, "joomla", "Joomla markers in HTML")
 
     if "__next_data__" in body_lower or "/_next/" in body_lower:
         _add_technology(fingerprint, "next.js", "Next.js markers in HTML")
-    if "id=\"root\"" in body_lower and any(marker in body_lower for marker in ("react", "/assets/")):
+    if 'id="root"' in body_lower and any(marker in body_lower for marker in ("react", "/assets/")):
         _add_technology(fingerprint, "react", "React-style root and assets")
     if re.search(r"""<script[^>]+type=["']module["']""", body_lower) and "/assets/" in body_lower:
         _add_technology(fingerprint, "vite", "Vite-style module assets")
@@ -823,24 +851,32 @@ def _detect_technologies_from_path(
     if path == "/phpmyadmin" and status in {200, 401, 403}:
         _add_technology(fingerprint, "phpmyadmin", "/phpmyadmin reachable")
         if "phpmyadmin" in body_lower or status in {401, 403}:
-            observation.update({"exposed": True, "type": "admin_panel", "evidence": f"phpMyAdmin path returned {status}"})
+            observation.update(
+                {"exposed": True, "type": "admin_panel", "evidence": f"phpMyAdmin path returned {status}"}
+            )
     if path in {"/swagger", "/swagger-ui", "/swagger-ui.html"} and status == 200:
         if "swagger ui" in body_lower or "swagger-ui" in body_lower:
             _add_technology(fingerprint, "swagger", f"{path} markers")
             _add_technology(fingerprint, "api", f"{path} markers")
             observation.update({"exposed": True, "type": "swagger", "evidence": f"Swagger UI markers found at {path}"})
     if path in {"/openapi.json", "/openapi.yaml"} and status == 200:
-        if "openapi" in body_lower or "\"swagger\"" in body_lower or "swagger:" in body_lower:
+        if "openapi" in body_lower or '"swagger"' in body_lower or "swagger:" in body_lower:
             _add_technology(fingerprint, "openapi", f"{path} markers")
             _add_technology(fingerprint, "api", f"{path} markers")
             observation.update({"exposed": True, "type": "openapi", "evidence": f"OpenAPI markers found at {path}"})
     if path in {"/api", "/api/docs"} and status in {200, 401, 403}:
         _add_technology(fingerprint, "api", f"{path} reachable")
-        if status == 200 and any(marker in body_lower for marker in ("api documentation", "openapi", "swagger", "redoc", "endpoint")):
-            observation.update({"exposed": True, "type": "openapi", "evidence": f"API documentation markers found at {path}"})
+        if status == 200 and any(
+            marker in body_lower for marker in ("api documentation", "openapi", "swagger", "redoc", "endpoint")
+        ):
+            observation.update(
+                {"exposed": True, "type": "openapi", "evidence": f"API documentation markers found at {path}"}
+            )
     if path in {"/admin", "/login", "/administrator", "/dashboard", "/jenkins/login"} and status == 200:
         if any(marker in body_lower for marker in ("login", "admin", "dashboard", "jenkins", "sign in")):
-            observation.update({"exposed": True, "type": "admin_panel", "evidence": f"{path} returned login/admin markers"})
+            observation.update(
+                {"exposed": True, "type": "admin_panel", "evidence": f"{path} returned login/admin markers"}
+            )
     if path == "/.env" and status == 200:
         matched = [marker for marker in ENV_MARKERS if marker in body]
         if matched:
@@ -852,7 +888,9 @@ def _detect_technologies_from_path(
     if path == "/server-status" and status == 200:
         if "apache server status" in body_lower or "server uptime" in body_lower:
             _add_technology(fingerprint, "apache", "/server-status exposed")
-            observation.update({"exposed": True, "type": "server_status", "evidence": "Apache server-status markers found"})
+            observation.update(
+                {"exposed": True, "type": "server_status", "evidence": "Apache server-status markers found"}
+            )
 
 
 def _path_observation(path: str, response: Any) -> dict[str, Any]:
@@ -914,11 +952,10 @@ def _normalize_module(module: dict[str, Any]) -> dict[str, Any]:
     for ref in refs:
         if isinstance(ref, dict) and str(ref.get("type", "")).upper() == "CVE":
             normalized["cves"] = sorted(set(normalized["cves"] + [str(ref.get("id", "")).upper()]))
-    normalized["technology_keywords"] = sorted({
-        _normalize_tech(item)
-        for item in (normalized.get("technology_keywords", []) or [])
-        if item
-    } | _keywords_from_module_haystack(normalized))
+    normalized["technology_keywords"] = sorted(
+        {_normalize_tech(item) for item in (normalized.get("technology_keywords", []) or []) if item}
+        | _keywords_from_module_haystack(normalized)
+    )
     normalized["required_options"] = normalized.get("required_options") or [
         name
         for name, option in (normalized.get("default_options", {}) or {}).items()
@@ -1051,7 +1088,9 @@ def _path_match_score(fingerprint: dict[str, Any], module: dict[str, Any], hayst
     if "git" in haystack and "git_config" in exposed_types:
         score += 25
         evidence.append("Sensitive path exposed: /.git/config")
-    if any(term in haystack for term in ("swagger", "openapi", "api")) and exposed_types.intersection({"swagger", "openapi"}):
+    if any(term in haystack for term in ("swagger", "openapi", "api")) and exposed_types.intersection(
+        {"swagger", "openapi"}
+    ):
         score += 25
         evidence.append("Sensitive path exposed: API documentation")
     if "apache" in haystack and "server_status" in exposed_types:
@@ -1067,14 +1106,8 @@ def _version_matches_module(fingerprint: dict[str, Any], module: dict[str, Any])
     haystack = _module_haystack(module)
     module_cves = {str(cve).upper() for cve in module.get("cves", []) or []}
     fingerprint_cves = {str(cve).upper() for cve in fingerprint.get("cve_hints", []) or []}
-    vulnerable_versions = {
-        str(version).lower()
-        for version in (module.get("vulnerable_versions", []) or [])
-    }
-    version_hints = {
-        str(version).lower()
-        for version in (module.get("version_hints", []) or [])
-    }
+    vulnerable_versions = {str(version).lower() for version in (module.get("vulnerable_versions", []) or [])}
+    version_hints = {str(version).lower() for version in (module.get("version_hints", []) or [])}
     for tech, items in (fingerprint.get("versions", {}) or {}).items():
         for item in items or []:
             version = str(item.get("version", "") if isinstance(item, dict) else item).strip()

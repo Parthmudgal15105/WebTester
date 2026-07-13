@@ -64,7 +64,7 @@ def _read_env_file():
         if not stripped or stripped.startswith("#"):
             entries.append((None, None, line))
             continue
-        match = re.match(r'^([A-Za-z_][A-Za-z0-9_]*)=(.*)$', stripped)
+        match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$", stripped)
         if match:
             key = match.group(1)
             value = match.group(2).strip('"').strip("'")
@@ -159,7 +159,7 @@ def auth_add(profile_name, bearer=None, cookie=None):
 
     if not bearer and not cookie:
         print("ERROR: Provide --bearer or --cookie.")
-        print("  Example: python main.py auth add normal_user_1 --bearer \"eyJ...\"")
+        print('  Example: python main.py auth add normal_user_1 --bearer "eyJ..."')
         return False
 
     print()

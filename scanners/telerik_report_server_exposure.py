@@ -47,14 +47,16 @@ def scan_telerik_report_server_exposure(
         matched = _matched_fingerprints(res)
         version = extract_telerik_report_server_version(res)
         if matched or version:
-            observations.append({
-                "path": path,
-                "url": url,
-                "response": res,
-                "classification": classification,
-                "matched": matched,
-                "version": version,
-            })
+            observations.append(
+                {
+                    "path": path,
+                    "url": url,
+                    "response": res,
+                    "classification": classification,
+                    "matched": matched,
+                    "version": version,
+                }
+            )
 
     if not observations:
         return []
@@ -83,7 +85,9 @@ def extract_telerik_report_server_version(response):
 
 def _matched_fingerprints(response):
     headers = getattr(response, "headers", {}) or {}
-    haystack = " ".join(f"{key}: {value}" for key, value in headers.items()) + "\n" + (getattr(response, "text", "") or "")
+    haystack = (
+        " ".join(f"{key}: {value}" for key, value in headers.items()) + "\n" + (getattr(response, "text", "") or "")
+    )
     lower = haystack.lower()
     return [fingerprint for fingerprint in TELERIK_FINGERPRINTS if fingerprint.lower() in lower]
 
@@ -121,7 +125,12 @@ def _telerik_vulnerable_finding(base_url, observations, version):
         confidence="High",
         category="Vulnerable Application",
         description="A visible Telerik Report Server version matches the configured vulnerable version list. This scanner did not attempt authentication bypass.",
-        evidence=_evidence(observations, sorted({item for obs in observations for item in obs["matched"]}), [version], "Exact configured version match."),
+        evidence=_evidence(
+            observations,
+            sorted({item for obs in observations for item in obs["matched"]}),
+            [version],
+            "Exact configured version match.",
+        ),
         recommendation="Upgrade Telerik Report Server according to vendor advisory and review logs for unauthorized admin/API access.",
         url=sample["url"] or base_url,
         status="confirmed",

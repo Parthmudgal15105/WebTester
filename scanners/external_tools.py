@@ -126,14 +126,20 @@ RUNNABLE_TOOLS = {
     "nmap": ToolSpec("nmap", "Network", "Top-port service discovery", "active", _nmap),
     "nikto": ToolSpec("nikto", "Web", "Web server misconfiguration checks", "active", _nikto),
     "npm_audit": ToolSpec("npm", "Supply Chain", "Node dependency vulnerability audit", "inventory", _npm_audit),
-    "pip_audit": ToolSpec("pip-audit", "Supply Chain", "Python dependency vulnerability audit", "inventory", _pip_audit),
-    "osv_scanner": ToolSpec("osv-scanner", "Supply Chain", "OSV dependency vulnerability scan", "inventory", _osv_scanner),
+    "pip_audit": ToolSpec(
+        "pip-audit", "Supply Chain", "Python dependency vulnerability audit", "inventory", _pip_audit
+    ),
+    "osv_scanner": ToolSpec(
+        "osv-scanner", "Supply Chain", "OSV dependency vulnerability scan", "inventory", _osv_scanner
+    ),
     "gitleaks": ToolSpec("gitleaks", "Secrets", "Git secret scanning with redaction", "inventory", _gitleaks),
     "trivy": ToolSpec("trivy", "Supply Chain", "Filesystem/container/IaC vulnerability scan", "inventory", _trivy),
     "semgrep": ToolSpec("semgrep", "SAST", "Static analysis rules", "inventory", _semgrep),
     "checkov": ToolSpec("checkov", "IaC", "Infrastructure-as-code misconfiguration scan", "inventory", _checkov),
     "cyclonedx": ToolSpec("cyclonedx-py", "Supply Chain", "CycloneDX SBOM generation", "inventory", _cyclonedx),
-    "docker_scout": ToolSpec("docker", "Supply Chain", "Docker Scout image vulnerability scan", "inventory", _docker_scout),
+    "docker_scout": ToolSpec(
+        "docker", "Supply Chain", "Docker Scout image vulnerability scan", "inventory", _docker_scout
+    ),
 }
 
 DANGEROUS_OR_UNSUPPORTED_TOOLS = {
@@ -213,7 +219,8 @@ def _build_inventory(include_tools):
         spec = RUNNABLE_TOOLS.get(name)
         if spec:
             runnable[name] = {
-                "available": _tool_available(spec.name) or (name == "testssl" and bool(shutil.which("testssl.sh") or shutil.which("testssl"))),
+                "available": _tool_available(spec.name)
+                or (name == "testssl" and bool(shutil.which("testssl.sh") or shutil.which("testssl"))),
                 "profile": spec.profile,
                 "category": spec.category,
                 "description": spec.description,
@@ -309,19 +316,21 @@ def _parse_nmap(output, artifact):
     if not open_services:
         return []
 
-    return [Finding(
-        title="Open services observed by external nmap check",
-        severity="Info",
-        category="External Tooling",
-        description="Nmap reported open TCP services. This is inventory, not a vulnerability by itself.",
-        evidence=f"Artifact: {artifact}\nOpen services:\n" + "\n".join(open_services[:20]),
-        recommendation="Review whether each exposed service is intended and protected.",
-        confidence="Medium",
-        status="informational",
-        response_type="external_tool",
-        false_positive_risk="Medium",
-        metadata={"artifact": str(artifact), "tool": "nmap"},
-    )]
+    return [
+        Finding(
+            title="Open services observed by external nmap check",
+            severity="Info",
+            category="External Tooling",
+            description="Nmap reported open TCP services. This is inventory, not a vulnerability by itself.",
+            evidence=f"Artifact: {artifact}\nOpen services:\n" + "\n".join(open_services[:20]),
+            recommendation="Review whether each exposed service is intended and protected.",
+            confidence="Medium",
+            status="informational",
+            response_type="external_tool",
+            false_positive_risk="Medium",
+            metadata={"artifact": str(artifact), "tool": "nmap"},
+        )
+    ]
 
 
 def _parse_tls_output(output, artifact):
@@ -340,82 +349,91 @@ def _parse_tls_output(output, artifact):
     if not matched:
         return []
 
-    return [Finding(
-        title="TLS weaknesses may be present in external tool output",
-        severity="Medium",
-        category="TLS",
-        description="A TLS scanner output contained weak protocol/cipher/vulnerability markers.",
-        evidence=f"Artifact: {artifact}\nMatched markers: {matched}",
-        recommendation="Review the TLS artifact and disable legacy protocols/ciphers if confirmed.",
-        confidence="Low",
-        status="suspected",
-        response_type="external_tool",
-        manual_verification_required=True,
-        false_positive_risk="Medium",
-        cwe_id="CWE-326",
-        metadata={"artifact": str(artifact), "tool": "tls"},
-    )]
+    return [
+        Finding(
+            title="TLS weaknesses may be present in external tool output",
+            severity="Medium",
+            category="TLS",
+            description="A TLS scanner output contained weak protocol/cipher/vulnerability markers.",
+            evidence=f"Artifact: {artifact}\nMatched markers: {matched}",
+            recommendation="Review the TLS artifact and disable legacy protocols/ciphers if confirmed.",
+            confidence="Low",
+            status="suspected",
+            response_type="external_tool",
+            manual_verification_required=True,
+            false_positive_risk="Medium",
+            cwe_id="CWE-326",
+            metadata={"artifact": str(artifact), "tool": "tls"},
+        )
+    ]
 
 
 def _parse_nikto(output, artifact):
     lines = [
         line.strip()
         for line in output.splitlines()
-        if line.strip().startswith("+") and any(token in line.lower() for token in ("cve", "osvdb", "vulner", "x-frame", "x-content", "cookie"))
+        if line.strip().startswith("+")
+        and any(token in line.lower() for token in ("cve", "osvdb", "vulner", "x-frame", "x-content", "cookie"))
     ]
     if not lines:
         return []
 
-    return [Finding(
-        title="Nikto reported web server findings",
-        severity="Medium",
-        category="External Tooling",
-        description="Nikto produced potential findings. Treat as suspected until manually reviewed.",
-        evidence=f"Artifact: {artifact}\n" + "\n".join(lines[:20]),
-        recommendation="Manually verify each Nikto line before treating it as a vulnerability.",
-        confidence="Low",
-        status="suspected",
-        response_type="external_tool",
-        manual_verification_required=True,
-        false_positive_risk="High",
-        metadata={"artifact": str(artifact), "tool": "nikto"},
-    )]
+    return [
+        Finding(
+            title="Nikto reported web server findings",
+            severity="Medium",
+            category="External Tooling",
+            description="Nikto produced potential findings. Treat as suspected until manually reviewed.",
+            evidence=f"Artifact: {artifact}\n" + "\n".join(lines[:20]),
+            recommendation="Manually verify each Nikto line before treating it as a vulnerability.",
+            confidence="Low",
+            status="suspected",
+            response_type="external_tool",
+            manual_verification_required=True,
+            false_positive_risk="High",
+            metadata={"artifact": str(artifact), "tool": "nikto"},
+        )
+    ]
 
 
 def _parse_wafw00f(output, artifact):
     if "is behind" not in output.lower() and "waf" not in output.lower():
         return []
-    return [Finding(
-        title="WAF/CDN fingerprint observed",
-        severity="Info",
-        category="External Tooling",
-        description="wafw00f reported a possible WAF/CDN fingerprint.",
-        evidence=f"Artifact: {artifact}\n{_preview(output, 800)}",
-        recommendation="Verify WAF/CDN protections are intentionally configured and monitored.",
-        confidence="Medium",
-        status="informational",
-        response_type="external_tool",
-        false_positive_risk="Medium",
-        metadata={"artifact": str(artifact), "tool": "wafw00f"},
-    )]
+    return [
+        Finding(
+            title="WAF/CDN fingerprint observed",
+            severity="Info",
+            category="External Tooling",
+            description="wafw00f reported a possible WAF/CDN fingerprint.",
+            evidence=f"Artifact: {artifact}\n{_preview(output, 800)}",
+            recommendation="Verify WAF/CDN protections are intentionally configured and monitored.",
+            confidence="Medium",
+            status="informational",
+            response_type="external_tool",
+            false_positive_risk="Medium",
+            metadata={"artifact": str(artifact), "tool": "wafw00f"},
+        )
+    ]
 
 
 def _parse_whatweb(output, artifact):
     if not output.strip():
         return []
-    return [Finding(
-        title="Technology fingerprint captured",
-        severity="Info",
-        category="External Tooling",
-        description="whatweb captured application technology hints.",
-        evidence=f"Artifact: {artifact}\n{_preview(output, 800)}",
-        recommendation="Review exposed technology/version details and remove unnecessary disclosure.",
-        confidence="Medium",
-        status="informational",
-        response_type="external_tool",
-        false_positive_risk="Medium",
-        metadata={"artifact": str(artifact), "tool": "whatweb"},
-    )]
+    return [
+        Finding(
+            title="Technology fingerprint captured",
+            severity="Info",
+            category="External Tooling",
+            description="whatweb captured application technology hints.",
+            evidence=f"Artifact: {artifact}\n{_preview(output, 800)}",
+            recommendation="Review exposed technology/version details and remove unnecessary disclosure.",
+            confidence="Medium",
+            status="informational",
+            response_type="external_tool",
+            false_positive_risk="Medium",
+            metadata={"artifact": str(artifact), "tool": "whatweb"},
+        )
+    ]
 
 
 def _inventory_finding(inventory, run_tools, profile):
@@ -424,11 +442,14 @@ def _inventory_finding(inventory, run_tools, profile):
         severity="Info",
         category="External Tooling",
         description="Inventory of supported Kali-style tools and tools intentionally not executed.",
-        evidence=json.dumps({
-            "run_tools": run_tools,
-            "profile": profile,
-            **inventory,
-        }, indent=2),
+        evidence=json.dumps(
+            {
+                "run_tools": run_tools,
+                "profile": profile,
+                **inventory,
+            },
+            indent=2,
+        ),
         recommendation="Install desired tools and set external_tools.run_tools=true to run allowlisted checks.",
         confidence="High",
         status="informational",
