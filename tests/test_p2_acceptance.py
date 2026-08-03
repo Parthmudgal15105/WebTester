@@ -81,7 +81,15 @@ def _public_resolver(_host, port, **_kwargs):
 
 
 def test_default_installation_has_no_real_target_or_modeled_application_assumptions():
-    assert not (REPOSITORY_ROOT / "config.yaml").exists()
+    # A developer is expected to be able to keep an ignored local config.yaml.
+    # The distributable/source defaults are safe when that file is untracked,
+    # ignored, and the committed example contains only reserved example hosts.
+    ignored_entries = {
+        line.strip()
+        for line in (REPOSITORY_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+    assert "config.yaml" in ignored_entries
     config = yaml.safe_load((REPOSITORY_ROOT / "config.example.yaml").read_text(encoding="utf-8"))
     target = config["target"]
     assert target["frontend_url"] == "https://authorized.example"

@@ -1,0 +1,4 @@
+{% macro sensitive(id, text) -%}
+<span class="help-tip" tabindex="0" role="note" aria-label="{{ text }}" data-tooltip="{{ text }}">?</span>
+<small id="{{ id }}" class="security-help" data-security-help>{{ text }}</small>
+{%- endmacro %}

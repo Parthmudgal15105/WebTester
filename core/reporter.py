@@ -18,6 +18,10 @@ from core.version import __version__
 from core.report_schema import REPORT_SCHEMA_VERSION
 
 
+def _ensure_output_parent(output_path: str | Path) -> None:
+    Path(output_path).expanduser().parent.mkdir(parents=True, exist_ok=True)
+
+
 def _report_findings(findings):
     """Finalize legacy direct-reporter input while preserving engine-finalized results."""
     items = list(findings or [])
@@ -28,7 +32,7 @@ def _report_findings(findings):
 
 def save_json_report(findings, output_path="reports/report.json", discovered_targets=None, scan_metadata=None):
     """Save findings as a structured JSON report."""
-    Path("reports").mkdir(exist_ok=True)
+    _ensure_output_parent(output_path)
     findings = _report_findings(findings)
     summary = _build_summary(findings)
     metasploit_summary = build_metasploit_risk_summary(findings)
@@ -43,6 +47,7 @@ def save_json_report(findings, output_path="reports/report.json", discovered_tar
         "policy",
         "retest",
         "baseline_fingerprints",
+        "endpoint_inventory",
     }
     meta_metadata = {key: value for key, value in scan_metadata.items() if key not in section_keys}
 
@@ -70,6 +75,7 @@ def save_json_report(findings, output_path="reports/report.json", discovered_tar
         "policy": scan_metadata.get("policy", {}),
         "retest": scan_metadata.get("retest", {}),
         "baseline_fingerprints": scan_metadata.get("baseline_fingerprints", {}),
+        "endpoint_inventory": scan_metadata.get("endpoint_inventory", []),
         "findings": [redacted_finding_dict(f) for f in findings],
     }
 
@@ -81,7 +87,7 @@ def save_json_report(findings, output_path="reports/report.json", discovered_tar
 
 def save_html_report(findings, output_path="reports/report.html", discovered_targets=None, scan_metadata=None):
     """Generate a styled HTML security report."""
-    Path("reports").mkdir(exist_ok=True)
+    _ensure_output_parent(output_path)
     findings = _report_findings(findings)
     discovered_targets = _serialize_discovered_targets(discovered_targets)
 
@@ -397,7 +403,7 @@ def save_html_report(findings, output_path="reports/report.html", discovered_tar
 
 def save_sarif_report(findings, output_path="reports/report.sarif", discovered_targets=None, scan_metadata=None):
     """Save findings in SARIF 2.1.0 for GitHub code scanning style ingestion."""
-    Path("reports").mkdir(exist_ok=True)
+    _ensure_output_parent(output_path)
     findings = _report_findings(findings)
     scan_metadata = redact_structure(scan_metadata or {})
     rules: dict[str, dict[str, Any]] = {}
@@ -474,7 +480,7 @@ def save_markdown_summary(
     findings, output_path="reports/executive_summary.md", discovered_targets=None, scan_metadata=None
 ):
     """Save a concise Markdown executive summary."""
-    Path("reports").mkdir(exist_ok=True)
+    _ensure_output_parent(output_path)
     findings = _report_findings(findings)
     scan_metadata = redact_structure(scan_metadata or {})
     summary = _build_summary(findings)
@@ -546,7 +552,7 @@ def save_markdown_summary(
 
 def save_csv_report(findings, output_path="reports/report.csv", discovered_targets=None, scan_metadata=None):
     """Save a flat CSV report for spreadsheet triage."""
-    Path("reports").mkdir(exist_ok=True)
+    _ensure_output_parent(output_path)
     findings = _report_findings(findings)
     fields = [
         "severity",
@@ -581,7 +587,7 @@ def save_csv_report(findings, output_path="reports/report.csv", discovered_targe
 
 def save_junit_report(findings, output_path="reports/report.junit.xml", discovered_targets=None, scan_metadata=None):
     """Save JUnit XML where confirmed High/Critical findings fail tests."""
-    Path("reports").mkdir(exist_ok=True)
+    _ensure_output_parent(output_path)
     findings = _report_findings(findings)
     failures = [f for f in findings if f.severity in {"Critical", "High"} and f.status == "confirmed"]
     suite = Element(

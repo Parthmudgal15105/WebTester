@@ -158,3 +158,70 @@ def test_state_changing_method_is_blocked_without_enabled_scanner_contract():
         resolver=_public_resolver,
     )
     assert client.request("POST", "https://authorized.example/probe") is None
+
+
+def test_configured_state_changing_method_allowlist_blocks_delete():
+    contract = SCANNER_CONTRACTS["authorization_matrix"]
+    seen = []
+    client = HttpClient(
+        delay_seconds=0,
+        max_retries=0,
+        allowed_hosts=["authorized.example"],
+        allow_state_changing_requests=True,
+        allowed_state_changing_methods=["POST", "PUT", "PATCH"],
+        resolver=_public_resolver,
+    )
+    client.session.request = lambda **kwargs: seen.append(kwargs) or _TransportResponse()
+
+    with client.scanner_context(contract):
+        assert client.request("POST", "https://authorized.example/probe") is not None
+        assert client.request("DELETE", "https://authorized.example/probe") is None
+
+    assert [item["method"] for item in seen] == ["POST"]
+    assert "not allowed by the configured state-changing method policy" in client.blocked_requests[-1]["reason"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/payments/charge",
+        "/api/test-projects/delete",
+        "/api/remove-account",
+    ],
+)
+def test_configured_sensitive_path_policy_blocks_state_change_before_dispatch(path):
+    contract = SCANNER_CONTRACTS["authorization_matrix"]
+    seen = []
+    client = HttpClient(
+        delay_seconds=0,
+        max_retries=0,
+        allowed_hosts=["authorized.example"],
+        allow_state_changing_requests=True,
+        blocked_state_changing_path_keywords=["payment", "delete", "remove"],
+        resolver=_public_resolver,
+    )
+    client.session.request = lambda **kwargs: seen.append(kwargs) or _TransportResponse()
+
+    with client.scanner_context(contract):
+        assert client.request("POST", f"https://authorized.example{path}") is None
+
+    assert seen == []
+    assert "blocked by the configured sensitive-path policy" in client.blocked_requests[-1]["reason"]
+
+
+def test_sensitive_path_policy_is_opt_in_for_existing_cli_scans():
+    contract = SCANNER_CONTRACTS["authorization_matrix"]
+    seen = []
+    client = HttpClient(
+        delay_seconds=0,
+        max_retries=0,
+        allowed_hosts=["authorized.example"],
+        allow_state_changing_requests=True,
+        resolver=_public_resolver,
+    )
+    client.session.request = lambda **kwargs: seen.append(kwargs) or _TransportResponse()
+
+    with client.scanner_context(contract):
+        assert client.request("POST", "https://authorized.example/api/payments/fixture") is not None
+
+    assert [item["method"] for item in seen] == ["POST"]

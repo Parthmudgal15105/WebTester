@@ -35,4 +35,7 @@ def validate_report_document(report: Any) -> dict[str, Any]:
     findings = report.get("findings", [])
     if not isinstance(findings, list):
         raise ReportSchemaError("report.findings must be an array")
+    endpoint_inventory = report.get("endpoint_inventory", [])
+    if not isinstance(endpoint_inventory, list):
+        raise ReportSchemaError("report.endpoint_inventory must be an array")
     return report

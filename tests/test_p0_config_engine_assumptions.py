@@ -54,6 +54,14 @@ def test_auth_domain_mismatch_is_a_configuration_error():
         validate_config(config)
 
 
+def test_sensitive_state_path_policy_requires_bounded_lowercase_keywords():
+    config = _config()
+    config["scanner"]["blocked_state_changing_path_keywords"] = ["payment", "DELETE /everything"]
+
+    with pytest.raises(ConfigurationError, match="lowercase path keywords"):
+        validate_config(config)
+
+
 def test_scanner_errors_are_not_findings():
     engine = ScanEngine()
 

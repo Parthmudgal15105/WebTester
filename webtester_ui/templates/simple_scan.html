@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_help.html" import sensitive %}
+{% block title %}Simple scan · WebTester{% endblock %}
+{% block content %}
+<section class="page-heading wizard-heading">
+  <div><span class="eyebrow">Simple mode</span><h1>Plan an authorized assessment</h1><p>Six focused questions, then a final scope review before any request is sent.</p></div>
+  <nav class="mode-switch" aria-label="Scan setup mode"><a class="active" href="/scans/new">Simple</a><a href="/scans/advanced">Advanced</a></nav>
+</section>
+
+{% if errors %}<div class="alert error validation-summary" role="alert"><strong>Review these details</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+
+<form action="/scans/preview" method="post" enctype="multipart/form-data" class="wizard-form" data-scan-form>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}"><input type="hidden" name="mode" value="simple">
+
+  <section class="panel wizard-step"><div class="step-number">01</div><div class="section-content">
+    <span class="eyebrow">Target</span><h2>What website are you authorized to test?</h2>
+    <label class="hero-field">Target website URL
+      <input name="target" type="url" required placeholder="https://app.example.test" value="{{ values.get('target', '') }}" autocomplete="url" data-security-sensitive aria-describedby="help-simple-target">
+      {{ sensitive('help-simple-target', 'Enter only the root URL of a host you are authorized to assess. Do not include credentials, tokens, query values, or fragments.') }}
+    </label>
+    <label class="authorization-check"><input type="checkbox" name="i_have_permission" required {% if values.get('i_have_permission') == 'on' %}checked{% endif %} data-security-sensitive aria-describedby="help-simple-permission"><span><strong>I own this website or have written authorization</strong>{{ sensitive('help-simple-permission', 'Confirm only when the final target and every separately added API host are covered by your authorization.') }}</span></label>
+  </div></section>
+
+  <section class="panel wizard-step"><div class="step-number">02</div><div class="section-content">
+    <span class="eyebrow">Coverage</span><h2>Choose a scan type</h2>
+    <div class="preset-grid">{% for preset in presets %}
+      <label class="preset-card"><input type="radio" name="scan_type" value="{{ preset.key }}" required {% if values.get('scan_type', 'standard') == preset.key %}checked{% endif %} data-security-sensitive aria-describedby="help-preset-{{ preset.key }}"><span><strong>{{ preset.label }}</strong><small>{{ preset.depth }} · up to {{ preset.max_requests }} requests</small>{% if preset.state_changing %}<em>Typed confirmation required</em>{% endif %}{{ sensitive('help-preset-' ~ preset.key, 'This preset controls scanner depth, request budget, pacing, and whether state-changing methods may be considered. Review the exact methods on the next page.') }}</span></label>
+    {% endfor %}</div>
+  </div></section>
+
+  <section class="panel wizard-step"><div class="step-number">03</div><div class="section-content">
+    <span class="eyebrow">Application shape</span><h2>Tell WebTester what is separate</h2>
+    <div class="decision-list">
+      <label class="decision-row"><input type="checkbox" name="login_required" data-reveals="login-note" {% if values.get('login_required') == 'on' %}checked{% endif %} data-security-sensitive aria-describedby="help-simple-login"><span><strong>Login is required</strong>{{ sensitive('help-simple-login', 'Uses only a test-account credential from WEBTESTER_AUTH_HEADER or WEBTESTER_COOKIE. The value is never entered into or revealed by this form.') }}</span></label>
+      <div id="login-note" class="reveal-note">Start the UI with the test credential already set. The final preview lists every host allowed to receive authentication.</div>
+
+      <label class="decision-row"><input type="checkbox" name="separate_api_host" data-reveals="api-host-fields" {% if values.get('separate_api_host') == 'on' %}checked{% endif %} data-security-sensitive aria-describedby="help-simple-api-toggle"><span><strong>The site has a separate API host</strong>{{ sensitive('help-simple-api-toggle', 'Enable this only when the API uses another host that is independently included in your authorization.') }}</span></label>
+      <div id="api-host-fields" class="reveal-field"><label>Separate API base URL<input name="api_base_url" type="url" placeholder="https://api.example.test" value="{{ values.get('api_base_url', '') }}" data-security-sensitive aria-describedby="help-simple-api-url">{{ sensitive('help-simple-api-url', 'This exact host will be proposed for scan and authentication scope. Third-party service hosts are never added automatically.') }}</label></div>
+
+      <label class="decision-row"><input type="checkbox" name="has_api_spec" data-reveals="api-import-fields" {% if values.get('has_api_spec') == 'on' %}checked{% endif %} data-security-sensitive aria-describedby="help-simple-import-toggle"><span><strong>I have an OpenAPI, HAR, or Postman file</strong>{{ sensitive('help-simple-import-toggle', 'Imports are read locally for endpoint inventory. They do not authorize discovered hosts or send requests by themselves.') }}</span></label>
+      <div id="api-import-fields" class="reveal-field"><label>API definition or collection<input name="api_files" type="file" multiple accept=".json,.yaml,.yml,.har,application/json,application/yaml" data-security-sensitive aria-describedby="help-simple-api-files">{{ sensitive('help-simple-api-files', 'Choose at most five files of 10 MB each. Query values and credential headers are discarded from reportable endpoint data; review excluded hosts before scanning.') }}</label></div>
+    </div>
+  </div></section>
+
+  <div class="form-submit elevated-submit"><div><strong>Next: review exact scope</strong><small>No scan starts from this page.</small></div><button class="button primary large" type="submit">Review scope <span aria-hidden="true">→</span></button></div>
+</form>
+{% endblock %}

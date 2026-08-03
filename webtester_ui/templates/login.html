@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% from "_help.html" import sensitive %}
+{% block title %}Sign in · WebTester{% endblock %}
+{% block content %}
+<section class="login-shell"><div class="login-card"><span class="eyebrow">Remote UI protection</span><h1>Sign in to WebTester</h1><p>This interface is remotely reachable. Authenticate before accessing local scan history or starting work.</p>
+  {% if error %}<div class="alert error"><strong>Sign-in failed</strong>{{ error }}</div>{% endif %}
+  <form action="/login" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><label>Username<input name="username" autocomplete="username" required autofocus data-security-sensitive aria-describedby="help-ui-username">{{ sensitive('help-ui-username', 'This authenticates access to the remotely bound local UI; it is not a target application credential.') }}</label><label>Password<input name="password" type="password" autocomplete="current-password" required data-security-sensitive aria-describedby="help-ui-password">{{ sensitive('help-ui-password', 'Use the remote UI password supplied through the configured environment variable. It is never stored in scan history.') }}</label><button class="button primary full" type="submit">Sign in</button></form>
+  <small>UI credentials come from environment variables and are never written to SQLite or reports.</small>
+</div></section>
+{% endblock %}

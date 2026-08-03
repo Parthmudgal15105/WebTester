@@ -43,6 +43,7 @@ from core.api_importer import endpoint_dicts, endpoint_paths, import_api_specs
 from core.baseline import build_scan_baselines
 from core.assumptions import load_assumptions
 from core.config import ConfigurationError, load_yaml_config, validate_config
+from core.endpoint_inventory import build_endpoint_inventory
 from core.http_client import HttpClient
 from core.reporter import (
     save_csv_report,
@@ -54,6 +55,7 @@ from core.reporter import (
     print_summary,
 )
 from core.policy_engine import evaluate_policy, parse_fail_on
+from core.progress_events import emit_progress_event
 from core.retest_tracker import load_previous_report, retest_summary
 from core.scanner_registry import SCANNER_METADATA, resolve_active_scanners
 from core.scan_engine import ScanEngine
@@ -163,6 +165,8 @@ def print_scanner_list(active_scanners):
 
 
 def run_scanner(name, label, func, *args, **kwargs):
+    scanner_name = str(SCANNER_METADATA.get(name, {}).get("name") or name)
+    emit_progress_event("scanner_started", scanner_id=name, scanner_name=scanner_name)
     print(f"  {Fore.BLUE}>{Style.RESET_ALL} Scanning: {label}...", end="", flush=True)
     client = _extract_client(args)
     errors_before = len(SCAN_ENGINE.scan_errors)
@@ -170,6 +174,20 @@ def run_scanner(name, label, func, *args, **kwargs):
     request_context = client.scanner_context(contract) if client is not None and contract is not None else nullcontext()
     with request_context:
         results, elapsed = SCAN_ENGINE.execute(name, label, func, *args, **kwargs)
+    execution = SCAN_ENGINE.scanner_executions[-1] if SCAN_ENGINE.scanner_executions else None
+    stats = client.get_stats() if client is not None else {}
+    emit_progress_event(
+        "scanner_finished",
+        scanner_id=name,
+        scanner_name=scanner_name,
+        status=getattr(execution, "status", "error"),
+        finding_count=getattr(execution, "finding_count", 0),
+        request_count=getattr(execution, "request_count", 0),
+        elapsed_seconds=round(elapsed, 4),
+        total_requests=int(stats.get("total_requests", 0)),
+        blocked_requests=int(stats.get("blocked_requests", 0)),
+        safe_mode_blocks=int(stats.get("blocked_state_changing_requests", 0)),
+    )
     if len(SCAN_ENGINE.scan_errors) == errors_before:
         results = _tag_scanner_findings(name, results, client)
         count = len(results)
@@ -444,6 +462,8 @@ def _make_client(
         auth_headers=auth_headers,
         auth_cookies=auth_cookies,
         allowed_hosts=allowed_hosts,
+        allowed_state_changing_methods=scanner_cfg.get("allowed_state_changing_methods"),
+        blocked_state_changing_path_keywords=scanner_cfg.get("blocked_state_changing_path_keywords"),
         allowed_auth_domains=allowed_auth_domains,
         auth_profile_name=profile_name,
         allow_state_changing_requests=allow_state_changing_requests,
@@ -1080,6 +1100,10 @@ def _warn_raw_jwt_in_config(args):
 def _handle_subcommand(args):
     """Route to subcommand handlers and return an exit code, or None for scan."""
     command = getattr(args, "command", None)
+    if command == "ui":
+        from webtester_ui.server import run_ui
+
+        return run_ui(args)
     if command == "setup":
         from cli.setup import run_setup
 
@@ -1154,6 +1178,11 @@ def _add_scan_arguments(parser):
         default="both",
         choices=["json", "html", "sarif", "md", "csv", "junit", "both", "all"],
         help="Report format",
+    )
+    parser.add_argument(
+        "--reports-dir",
+        default="reports",
+        help="Directory for generated reports (default: reports)",
     )
     parser.add_argument("--list-scanners", action="store_true", help="List available scanners")
     parser.add_argument("--cookie", help="Cookie string for authenticated scanning (e.g. 'session=123')")
@@ -1251,6 +1280,36 @@ Examples:
     )
 
     subparsers = parser.add_subparsers(dest="command")
+
+    # Optional local web UI. Imports remain lazy so the base CLI stays lightweight.
+    ui_parser = subparsers.add_parser("ui", help="Start the optional local web interface")
+    ui_parser.add_argument("--host", default="127.0.0.1", help="UI bind host (default: 127.0.0.1)")
+    ui_parser.add_argument("--port", type=int, default=8765, help="UI bind port (default: 8765)")
+    ui_parser.add_argument(
+        "--allow-remote-ui",
+        action="store_true",
+        help="Required for non-loopback binding; also requires UI credentials",
+    )
+    ui_parser.add_argument(
+        "--ui-username",
+        help="Remote UI username (or set WEBTESTER_UI_USERNAME)",
+    )
+    ui_parser.add_argument(
+        "--ui-password-env",
+        default="WEBTESTER_UI_PASSWORD",
+        help="Environment variable containing the remote UI password",
+    )
+    ui_parser.add_argument(
+        "--allowed-ui-host",
+        action="append",
+        help="Additional allowed Host header for remote UI access; repeatable",
+    )
+    ui_parser.add_argument(
+        "--data-dir",
+        help="Local UI history/report directory (default: ~/.webtester)",
+    )
+    ui_parser.add_argument("--ssl-certfile", help="TLS certificate for direct HTTPS serving")
+    ui_parser.add_argument("--ssl-keyfile", help="TLS private key for direct HTTPS serving")
 
     # setup subcommand
     subparsers.add_parser("setup", help="Interactive setup wizard")
@@ -2143,6 +2202,7 @@ Examples:
 
     total_elapsed = time.time() - total_start
 
+    emit_progress_event("stage", stage="finalizing")
     previous_report = load_previous_report(args.previous_report)
     findings = SCAN_ENGINE.finalize(
         findings,
@@ -2168,7 +2228,13 @@ Examples:
         safe_mode,
     )
     scan_metadata["imported_api_endpoints_count"] = len(imported_api_specs)
-    scan_metadata["imported_api_sources"] = sorted({endpoint.source for endpoint in imported_api_specs})
+    scan_metadata["imported_api_sources"] = sorted({Path(endpoint.source).name for endpoint in imported_api_specs})
+    scan_metadata["endpoint_inventory"] = build_endpoint_inventory(
+        imported_api_specs,
+        discovered_targets,
+        findings,
+        validated_target.allowed_hosts,
+    )
     scan_metadata["retest"] = retest_summary(findings, previous_report)
     scan_metadata["fixed_finding_fingerprints"] = scan_metadata["retest"]["fixed_fingerprints"]
     scan_metadata["baseline_fingerprints"] = {
@@ -2180,6 +2246,15 @@ Examples:
     scan_metadata.update(SCAN_ENGINE.metadata())
     stats = client.get_stats()
     scan_metadata["request_statistics"] = stats
+    scan_metadata["transport_limits"] = {
+        "global_request_limit": scanner_cfg.get("global_request_limit", 500),
+        "per_host_request_limit": scanner_cfg.get("per_host_request_limit", 400),
+        "per_endpoint_request_limit": scanner_cfg.get("per_endpoint_request_limit", 25),
+        "concurrency_limit": scanner_cfg.get("concurrency_limit", 4),
+        "max_response_bytes": scanner_cfg.get("max_response_bytes", 2_000_000),
+        "max_redirects": scanner_cfg.get("max_redirects", 3),
+        "scan_deadline_seconds": scanner_cfg.get("scan_deadline_seconds", 900),
+    }
     scan_metadata["blocked_requests"] = list(getattr(client, "blocked_requests", []))
     scan_metadata["state_changing_requests"] = list(getattr(client, "state_changing_requests", []))
     policy_result = evaluate_policy(
@@ -2194,29 +2269,68 @@ Examples:
     print_summary(findings)
 
     # Save reports
+    reports_dir = Path(args.reports_dir).expanduser()
     if args.output in ["json", "both", "all"]:
-        json_path = save_json_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        json_path = save_json_report(
+            findings,
+            str(reports_dir / "report.json"),
+            discovered_targets=discovered_targets,
+            scan_metadata=scan_metadata,
+        )
         print(f"  {Fore.GREEN}[JSON] report:{Style.RESET_ALL} {json_path}")
 
     if args.output in ["html", "both", "all"]:
-        html_path = save_html_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        html_path = save_html_report(
+            findings,
+            str(reports_dir / "report.html"),
+            discovered_targets=discovered_targets,
+            scan_metadata=scan_metadata,
+        )
         print(f"  {Fore.GREEN}[HTML] report:{Style.RESET_ALL} {html_path}")
 
     if args.output in ["sarif", "all"]:
-        sarif_path = save_sarif_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        sarif_path = save_sarif_report(
+            findings,
+            str(reports_dir / "report.sarif"),
+            discovered_targets=discovered_targets,
+            scan_metadata=scan_metadata,
+        )
         print(f"  {Fore.GREEN}[SARIF] report:{Style.RESET_ALL} {sarif_path}")
 
     if args.output in ["md", "all"]:
-        md_path = save_markdown_summary(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        md_path = save_markdown_summary(
+            findings,
+            str(reports_dir / "summary.md"),
+            discovered_targets=discovered_targets,
+            scan_metadata=scan_metadata,
+        )
         print(f"  {Fore.GREEN}[MD] summary:{Style.RESET_ALL} {md_path}")
 
     if args.output in ["csv", "all"]:
-        csv_path = save_csv_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        csv_path = save_csv_report(
+            findings,
+            str(reports_dir / "report.csv"),
+            discovered_targets=discovered_targets,
+            scan_metadata=scan_metadata,
+        )
         print(f"  {Fore.GREEN}[CSV] report:{Style.RESET_ALL} {csv_path}")
 
     if args.output in ["junit", "all"]:
-        junit_path = save_junit_report(findings, discovered_targets=discovered_targets, scan_metadata=scan_metadata)
+        junit_path = save_junit_report(
+            findings,
+            str(reports_dir / "report.junit.xml"),
+            discovered_targets=discovered_targets,
+            scan_metadata=scan_metadata,
+        )
         print(f"  {Fore.GREEN}[JUnit] report:{Style.RESET_ALL} {junit_path}")
+
+    emit_progress_event(
+        "stage",
+        stage="completed",
+        total_requests=int(stats.get("total_requests", 0)),
+        blocked_requests=int(stats.get("blocked_requests", 0)),
+        safe_mode_blocks=int(stats.get("blocked_state_changing_requests", 0)),
+    )
 
     if policy_result["rules"]:
         print(

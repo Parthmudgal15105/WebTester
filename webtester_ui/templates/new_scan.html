@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}New scan · WebTester{% endblock %}
+{% block content %}
+<section class="page-heading">
+  <div><span class="eyebrow">New assessment</span><h1>Configure an authorized scan</h1></div>
+  <p>The GUI submits this job to the canonical CLI and ScanEngine. It does not implement its own scanners.</p>
+</section>
+
+{% if error %}<div class="alert error" role="alert"><strong>Cannot queue scan</strong>{{ error }}</div>{% endif %}
+
+<form action="/scans" method="post" class="scan-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <section class="panel form-section">
+    <div class="step-number">01</div>
+    <div class="section-content">
+      <span class="eyebrow">Scope</span><h2>Target and local configuration</h2>
+      <div class="form-grid two">
+        <label>Authorized target URL
+          <input name="target" type="url" placeholder="https://authorized.example" value="{{ values.get('target', '') }}">
+          <small>No query values, fragments, or embedded credentials.</small>
+        </label>
+        <label>API base URL <span class="optional">optional</span>
+          <input name="api_base_url" type="url" placeholder="https://api.authorized.example" value="{{ values.get('api_base_url', '') }}">
+          <small>Use when the API is on a separate allowlisted host.</small>
+        </label>
+        <label>Local config path <span class="optional">optional</span>
+          <input name="config_path" placeholder="C:\project\config.yaml" value="{{ values.get('config_path', '') }}">
+          <small>Only the path is used for this job; it is not saved in history.</small>
+        </label>
+        <label>API specification paths <span class="optional">optional, one per line</span>
+          <textarea name="api_specs" rows="3" placeholder="C:\project\openapi.json">{{ values.get('api_specs', '') }}</textarea>
+          <small>OpenAPI, Postman, and HAR imports remain read-only.</small>
+        </label>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel form-section">
+    <div class="step-number">02</div>
+    <div class="section-content">
+      <span class="eyebrow">Coverage</span><h2>Profile and scanner selection</h2>
+      <div class="form-grid two compact-grid">
+        <label>Scan profile
+          <select name="profile">
+            {% for profile in ['passive', 'standard', 'aggressive', 'full'] %}
+            <option value="{{ profile }}" {% if values.get('profile', 'standard') == profile %}selected{% endif %}>{{ profile|capitalize }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>Authentication profile reference <span class="optional">optional</span>
+          <input name="auth_profile" placeholder="normal_user_1" value="{{ values.get('auth_profile', '') }}">
+          <small>Credentials stay in environment/config; the UI never displays them.</small>
+        </label>
+      </div>
+      <details class="scanner-picker">
+        <summary><span>Override profile scanner selection</span><small>Leave empty to use the profile defaults.</small></summary>
+        <div class="scanner-actions"><button type="button" data-select-scanners="all">Select all</button><button type="button" data-select-scanners="none">Clear</button></div>
+        <div class="scanner-grid">
+          {% for scanner in scanners %}
+          <label class="scanner-option">
+            <input type="checkbox" name="scanner" value="{{ scanner.id }}">
+            <span><strong>{{ scanner.name }}</strong><small>{{ scanner.id }} · {{ scanner.risk_level }}/{{ scanner.scan_type }}</small></span>
+          </label>
+          {% endfor %}
+        </div>
+      </details>
+    </div>
+  </section>
+
+  <section class="panel form-section safety-section">
+    <div class="step-number">03</div>
+    <div class="section-content">
+      <span class="eyebrow">Safety controls</span><h2>Explicit authorization</h2>
+      <div class="toggle-list">
+        <label class="toggle-row"><input type="checkbox" name="auto_discover_backend" checked><span><strong>Discover in-scope backends</strong><small>Parse public frontend metadata using bounded requests.</small></span></label>
+        <label class="toggle-row"><input type="checkbox" name="allow_private_targets"><span><strong>Allow private/local targets</strong><small>Only for an explicitly authorized local lab.</small></span></label>
+        <label class="toggle-row critical"><input type="checkbox" name="i_have_permission" required><span><strong>I own this target or have written permission</strong><small>Required before the job can be queued.</small></span></label>
+        <label class="toggle-row critical"><input type="checkbox" name="allow_state_changing_requests"><span><strong>Allow configured state-changing scanner requests</strong><small>Use disposable data only. DELETE remains contract and policy gated.</small></span></label>
+      </div>
+    </div>
+  </section>
+
+  <div class="form-submit">
+    <div><strong>Ready to scan?</strong><small>Review scope and authorization. The job runs locally in an isolated process.</small></div>
+    <button class="button primary" type="submit">Queue scan <span aria-hidden="true">→</span></button>
+  </div>
+</form>
+{% endblock %}

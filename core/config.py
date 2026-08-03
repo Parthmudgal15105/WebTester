@@ -33,6 +33,7 @@ NUMERIC_LIMITS = {
     "concurrency_limit": (1, 128),
     "scan_deadline_seconds": (1, 86_400),
 }
+STATE_CHANGING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 class ConfigurationError(ValueError):
@@ -110,6 +111,26 @@ def validate_config(
         value = scanner[name]
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not minimum <= value <= maximum:
             errors.append(f"scanner.{name} must be between {minimum} and {maximum}")
+    allowed_state_methods = scanner.get("allowed_state_changing_methods")
+    if allowed_state_methods is not None:
+        if not isinstance(allowed_state_methods, list):
+            errors.append("scanner.allowed_state_changing_methods must be a list")
+        else:
+            invalid_methods = {str(method).upper() for method in allowed_state_methods} - STATE_CHANGING_METHODS
+            if invalid_methods:
+                errors.append(
+                    "scanner.allowed_state_changing_methods contains unsupported methods: "
+                    + ", ".join(sorted(invalid_methods))
+                )
+    blocked_state_keywords = scanner.get("blocked_state_changing_path_keywords")
+    if blocked_state_keywords is not None:
+        if not isinstance(blocked_state_keywords, list):
+            errors.append("scanner.blocked_state_changing_path_keywords must be a list")
+        elif any(
+            not isinstance(keyword, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{1,63}", keyword)
+            for keyword in blocked_state_keywords
+        ):
+            errors.append("scanner.blocked_state_changing_path_keywords must contain lowercase path keywords")
 
     profiles = config.get("scan_profiles") or {}
     if profiles and not isinstance(profiles, Mapping):

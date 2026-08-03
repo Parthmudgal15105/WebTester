@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% from "_help.html" import sensitive %}
+{% block title %}Review scope · WebTester{% endblock %}
+{% block content %}
+<section class="page-heading review-heading"><div><span class="eyebrow">Validated plan · {{ plan.mode }} mode</span><h1>Review the final scan scope</h1><p>{{ plan.scan_type }} is ready. Nothing has been sent to the target yet.</p></div><a class="button" href="{% if plan.mode == 'advanced' %}/scans/advanced{% else %}/scans/new{% endif %}">Edit plan</a></section>
+{% if errors %}<div class="alert error validation-summary" role="alert"><strong>Scan not started</strong><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul></div>{% endif %}
+
+<section class="scope-grid">
+  <article class="panel scope-card primary-scope"><span class="eyebrow">Hosts to scan</span><h2>{{ plan.preview.scanned_hosts|length }}</h2><ul class="host-list">{% for host in plan.preview.scanned_hosts %}<li><span class="scope-dot allowed"></span>{{ host }}</li>{% endfor %}</ul></article>
+  <article class="panel scope-card"><span class="eyebrow">Discovered but excluded</span><h2>{{ plan.preview.excluded_discovered_hosts|length }}</h2>{% if plan.preview.excluded_discovered_hosts %}<ul class="host-list">{% for host in plan.preview.excluded_discovered_hosts %}<li><span class="scope-dot blocked"></span>{{ host }}</li>{% endfor %}</ul>{% else %}<p>No additional import-discovered hosts.</p>{% endif %}</article>
+  <article class="panel scope-card"><span class="eyebrow">May receive authentication</span><h2>{{ plan.preview.authentication_hosts|length }}</h2>{% if plan.preview.authentication_hosts %}<ul class="host-list">{% for host in plan.preview.authentication_hosts %}<li><span class="scope-dot auth"></span>{{ host }}</li>{% endfor %}</ul>{% else %}<p>Authentication is disabled.</p>{% endif %}</article>
+</section>
+
+<section class="panel plan-facts"><div class="panel-heading"><div><span class="eyebrow">Execution boundaries</span><h2>What this plan permits</h2></div><span class="status status-completed">validated</span></div><div class="fact-grid">
+  <article><span>Maximum requests</span><strong>{{ plan.preview.maximum_requests }}</strong></article><article><span>Allowed methods</span><strong>{{ plan.preview.allowed_methods|join(', ') or 'No HTTP requests' }}</strong></article><article><span>Browser automation</span><strong>{{ 'Enabled' if plan.preview.browser_automation else 'Disabled' }}</strong></article><article><span>State-changing requests</span><strong>{{ 'Enabled' if plan.preview.state_changing_requests else 'Disabled' }}</strong></article><article><span>Estimated depth</span><strong>{{ plan.preview.estimated_depth }}</strong></article><article><span>Selected scanners</span><strong>{{ plan.preview.scanner_count }}</strong></article><article><span>Configured safe endpoints</span><strong>{{ plan.preview.endpoint_count }}</strong></article><article><span>State-changing endpoints</span><strong>{{ plan.preview.state_endpoint_count }}</strong></article>
+</div></section>
+
+{% if plan.requires_typed_confirmation %}<section class="panel danger-review"><span class="eyebrow">Full Authorized confirmation</span><h2>Active requests and disposable test data</h2><ul><li>Active requests will be sent.</li><li>Some scanners may modify disposable test data.</li><li>Payment and deletion endpoints are excluded.</li><li>Credentials must belong to test accounts.</li><li>Only the configured hosts above are in scope.</li></ul>{% if plan.state_endpoints %}<div class="endpoint-chips">{% for endpoint in plan.state_endpoints %}<span>{{ endpoint }}</span>{% endfor %}</div>{% endif %}</section>{% endif %}
+
+<form action="/scans/run/{{ plan_id }}" method="post" class="panel run-confirmation" data-review-form data-confirmation="{{ plan.confirmation_phrase if plan.requires_typed_confirmation else '' }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <label class="authorization-check"><input type="checkbox" name="scope_reviewed" required data-scope-reviewed data-security-sensitive aria-describedby="help-scope-reviewed"><span><strong>I reviewed and authorize this exact scope</strong>{{ sensitive('help-scope-reviewed', 'Confirm only after checking scanned hosts, excluded discoveries, authentication hosts, methods, request budget, browser state, and state-changing endpoint count.') }}</span></label>
+  {% if plan.requires_typed_confirmation %}<label class="typed-confirmation">Type <code>{{ plan.confirmation_phrase }}</code> to continue<input name="typed_confirmation" autocomplete="off" data-typed-confirmation data-security-sensitive aria-describedby="help-typed-confirmation">{{ sensitive('help-typed-confirmation', 'Typed confirmation acknowledges that active requests may modify only the disposable test data and approved endpoints shown on this page.') }}</label>{% endif %}
+  <button class="button primary run-button" type="submit" disabled data-run-button>Run Authorized Scan</button>
+</form>
+{% endblock %}

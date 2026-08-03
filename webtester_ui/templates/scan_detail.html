@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ scan.target }} · WebTester{% endblock %}
+{% block content %}
+<section class="page-heading scan-heading"><div><span class="eyebrow">Live scan · {{ scan.scan_id[:8] }}</span><h1>{{ scan.target }}</h1><p>{{ scan.profile|capitalize }} profile · canonical scan engine</p></div><div class="scan-actions"><span id="scan-state" class="status status-{{ scan.state }}">{{ scan.state|replace('_', ' ') }}</span>{% if scan.report_path %}<a class="button" href="/scans/{{ scan.scan_id }}/report.json">Redacted JSON</a>{% endif %}{% if not terminal %}<form action="/scans/{{ scan.scan_id }}/cancel" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="button danger" type="submit">Cancel scan</button></form>{% endif %}</div></section>
+{% if scan.error %}<div class="alert error"><strong>Operational result</strong>{{ scan.error }}</div>{% endif %}
+
+<section class="runtime-grid" aria-label="Live scan metrics">
+  <article><span>Progress stage</span><strong data-runtime-field="stage">{{ runtime.stage|replace('_', ' ') }}</strong></article>
+  <article><span>Active scanner</span><strong data-runtime-field="active_scanner">{{ runtime.active_scanner }}</strong></article>
+  <article><span>Completed scanners</span><strong data-runtime-field="completed">{{ runtime.completed }}</strong></article>
+  <article><span>Skipped scanners</span><strong data-runtime-field="skipped">{{ runtime.skipped }}</strong></article>
+  <article><span>Failed scanners</span><strong data-runtime-field="failed">{{ runtime.failed }}</strong></article>
+  <article><span>Request count</span><strong data-runtime-field="request_count">{{ runtime.request_count }}</strong></article>
+  <article><span>Scope blocks</span><strong data-runtime-field="scope_blocks">{{ runtime.scope_blocks }}</strong></article>
+  <article><span>Safe-mode blocks</span><strong data-runtime-field="safe_mode_blocks">{{ runtime.safe_mode_blocks }}</strong></article>
+  <article><span>Elapsed time</span><strong><span data-runtime-field="elapsed_seconds">{{ runtime.elapsed_seconds }}</span>s</strong></article>
+</section>
+
+<section class="panel"><div class="panel-heading"><div><span class="eyebrow">Scanner lifecycle</span><h2>Scanner outcomes</h2></div><small>Typed engine progress events</small></div><div class="outcome-list" data-scanner-outcomes>
+{% for outcome in runtime.outcomes %}<article data-scanner-id="{{ outcome.scanner_id }}"><span class="status status-{{ outcome.status }}">{{ outcome.status }}</span><div><strong>{{ outcome.scanner_name }}</strong><small>{{ outcome.request_count }} requests · {{ outcome.finding_count }} findings · {{ '%.2f'|format(outcome.elapsed_seconds) }}s</small></div></article>{% else %}<div class="empty-state compact" data-empty-outcomes><p>No scanner has completed yet.</p></div>{% endfor %}
+</div></section>
+
+{% if report %}<section class="stats report-stats"><article><span>Total findings</span><strong>{{ report.meta.get('total_findings', report.findings|length) }}</strong></article><article><span>Vulnerabilities</span><strong>{{ report.meta.get('total_vulnerabilities', 0) }}</strong></article><article><span>Scanner errors</span><strong>{{ report.scan_errors|length }}</strong></article><article><span>Skipped</span><strong>{{ report.skipped_scanners|length }}</strong></article></section>
+<section class="panel"><div class="panel-heading"><div><span class="eyebrow">Evidence-gated output</span><h2>Findings</h2></div><a href="/findings?scan_id={{ scan.scan_id }}">Open findings workspace</a></div>{% if report.findings %}<div class="finding-list">{% for finding in report.findings[:8] %}<article class="finding-row"><span class="severity severity-{{ finding.severity|lower }}">{{ finding.severity }}</span><div><h3>{{ finding.title }}</h3><p>{{ finding.scanner }} · {{ finding.status }} · {{ finding.confidence }} confidence</p>{% if finding.url %}<small>{{ finding.url }}</small>{% endif %}</div></article>{% endfor %}</div>{% else %}<div class="empty-state compact"><h3>No security findings</h3><p>Review scanner execution and operational logs to confirm coverage.</p></div>{% endif %}</section>{% endif %}
+
+<section class="panel log-panel"><div class="panel-heading"><div><span class="eyebrow">Sanitized output</span><h2>Redacted scan log</h2></div><span class="live-indicator {% if terminal %}stopped{% endif %}"><i></i>{% if terminal %}finished{% else %}live{% endif %}</span></div><div id="scan-events" class="event-log" data-event-url="/api/scans/{{ scan.scan_id }}/events" data-terminal="{{ 'true' if terminal else 'false' }}">{% for event in events %}<div class="event event-{{ event.level }}" data-event-id="{{ event.event_id }}"><time>{{ event.created_at[11:19] }}</time><span>{{ event.message }}</span></div>{% endfor %}</div></section>
+{% endblock %}

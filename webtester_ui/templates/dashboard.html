@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · WebTester{% endblock %}
+{% block content %}
+<section class="hero compact-hero">
+  <div><span class="eyebrow">Local security workspace</span><h1>Assessment dashboard</h1><p>Canonical scan history, evidence-gated findings, and coverage outcomes from this machine.</p></div>
+  <a class="button primary" href="/scans/new">Run authorized scan <span aria-hidden="true">→</span></a>
+</section>
+
+<section class="stats" aria-label="Scan status">
+  <article><span>Total scans</span><strong>{{ counts.total }}</strong></article><article><span>Active</span><strong>{{ counts.active }}</strong></article>
+  <article><span>Completed</span><strong>{{ counts.completed }}</strong></article><article><span>Needs attention</span><strong>{{ counts.failed }}</strong></article>
+</section>
+
+<section class="metric-grid">
+  <article class="metric-card"><span>New findings</span><strong>{{ retest.get('new', 0) }}</strong><small>Selected latest report</small></article>
+  <article class="metric-card"><span>Fixed findings</span><strong>{{ retest.get('fixed', 0) }}</strong><small>Compared by stable fingerprint</small></article>
+  <article class="metric-card"><span>Persistent findings</span><strong>{{ retest.get('persistent', 0) }}</strong><small>Present in both reports</small></article>
+  <article class="metric-card"><span>Total requests</span><strong>{{ request_stats.get('total_requests', 0) }}</strong><small>Canonical transport count</small></article>
+  <article class="metric-card"><span>Blocked requests</span><strong>{{ request_stats.get('blocked_requests', 0) }}</strong><small>Scope and policy blocks</small></article>
+  <article class="metric-card"><span>Current target coverage</span><strong>{{ coverage_counts.get('tested', 0) + coverage_counts.get('partially_tested', 0) }}</strong><small>Tested or partially tested scanners</small></article>
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><span class="eyebrow">Evidence over time</span><h2>Finding trends</h2></div><a href="/findings">Explore findings</a></div>
+  {% if trends %}<div class="trend-list">{% for point in trends %}<article><div><strong>{{ point.target }}</strong><small>{{ point.created_at[:10] }}</small></div><span><b>{{ point.confirmed }}</b> confirmed</span><span><b>{{ point.suspected }}</b> suspected</span></article>{% endfor %}</div>
+  {% else %}<div class="empty-state compact"><h3>No report trend yet</h3><p>Complete a scan to establish the first canonical report.</p></div>{% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-heading"><div><span class="eyebrow">On-device history</span><h2>Recent scans</h2></div><a href="/scans/new">Configure scan</a></div>
+  {% if scans %}<div class="table-wrap"><table><thead><tr><th>Target</th><th>Profile</th><th>Scan status</th><th>Requests</th><th>Created</th><th></th></tr></thead><tbody>
+  {% for scan in scans %}<tr><td><strong>{{ scan.target }}</strong><small>{{ scan.scanners }}</small></td><td><span class="tag">{{ scan.profile }}</span></td><td><span class="status status-{{ scan.state }}">{{ scan.state|replace('_', ' ') }}</span></td><td>{{ scan.request_count }} / {{ scan.blocked_request_count }} blocked</td><td>{{ scan.created_at[:19]|replace('T', ' ') }} UTC</td><td><a class="row-link" href="/scans/{{ scan.scan_id }}">View →</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty-state"><span class="empty-icon" aria-hidden="true">◎</span><h3>No local scan history yet</h3><p>Your first scan will appear here. Credentials and raw response bodies are never stored in UI history.</p><a class="button" href="/scans/new">Create first scan</a></div>{% endif %}
+</section>
+{% endblock %}

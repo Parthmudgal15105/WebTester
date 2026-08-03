@@ -84,7 +84,7 @@ def redact_url(value: Any) -> str:
         parsed = urlparse(text)
     except ValueError:
         return text
-    if parsed.scheme not in {"http", "https"}:
+    if parsed.scheme not in {"http", "https"} and not (not parsed.scheme and text.startswith("/")):
         return text
     query = urlencode([(key, "[REDACTED]") for key, _value in parse_qsl(parsed.query, keep_blank_values=True)])
     fragment = "[REDACTED]" if parsed.fragment else ""
@@ -113,7 +113,9 @@ def redact_structure(value: Any, max_string_length: int = 4000) -> Any:
 def _redact_url_match(match: re.Match[str]) -> str:
     value = match.group(0)
     trailing = ""
-    while value and value[-1] in ".,);]":
+    # A closing bracket can be part of our own ``[REDACTED]`` query marker.
+    # Stripping it here corrupts the marker when a URL is redacted twice.
+    while value and value[-1] in ".,);":
         trailing = value[-1] + trailing
         value = value[:-1]
     return redact_url(value) + trailing

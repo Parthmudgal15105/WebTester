@@ -18,6 +18,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from core.auth import mask_mapping
+from core.request_policy import blocked_state_path_keyword
 
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -50,6 +51,8 @@ class HttpClient:
         safe_mode: bool = True,
         *,
         allowed_hosts: Iterable[str] | None = None,
+        allowed_state_changing_methods: Iterable[str] | None = None,
+        blocked_state_changing_path_keywords: Iterable[str] | None = None,
         allow_private_targets: bool = False,
         connect_timeout: float | None = None,
         read_timeout: float | None = None,
@@ -98,6 +101,18 @@ class HttpClient:
         self.allowed_auth_domains = [_normalize_domain(item) for item in (allowed_auth_domains or []) if item]
         self.auth_profile_name = auth_profile_name or "anonymous"
         self.allow_state_changing_requests = bool(allow_state_changing_requests)
+        configured_state_methods = (
+            STATE_CHANGING_METHODS
+            if allowed_state_changing_methods is None
+            else {str(method).upper() for method in allowed_state_changing_methods}
+        )
+        invalid_state_methods = configured_state_methods - STATE_CHANGING_METHODS
+        if invalid_state_methods:
+            raise ValueError(f"Unsupported state-changing methods: {sorted(invalid_state_methods)}")
+        self.allowed_state_changing_methods = frozenset(configured_state_methods)
+        self.blocked_state_changing_path_keywords = frozenset(
+            str(keyword).strip().lower() for keyword in (blocked_state_changing_path_keywords or ()) if keyword
+        )
         self.safe_mode = bool(safe_mode)
         self.allow_private_targets = bool(allow_private_targets)
         self.authenticated = bool(self.auth_headers or self.auth_cookies)
@@ -132,7 +147,7 @@ class HttpClient:
         """Make one bounded request, manually validating every redirect hop."""
         method = (method or "GET").upper()
         try:
-            self._validate_method(method, kwargs)
+            self._validate_method(method, url, kwargs)
             current_url = self._validate_url(url)
         except RequestBlocked as exc:
             self._record_block(method, url, str(exc), state_change=method in STATE_CHANGING_METHODS)
@@ -226,7 +241,7 @@ class HttpClient:
         finally:
             self._scanner_context.contract = previous
 
-    def _validate_method(self, method: str, kwargs: dict[str, Any]) -> None:
+    def _validate_method(self, method: str, url: str, kwargs: dict[str, Any]) -> None:
         contract = getattr(self._scanner_context, "contract", None)
         if contract is not None and method not in contract.allowed_methods:
             raise RequestBlocked(f"scanner '{contract.scanner_id}' did not declare HTTP method {method}")
@@ -234,6 +249,10 @@ class HttpClient:
             return
         if method not in STATE_CHANGING_METHODS:
             raise RequestBlocked(f"HTTP method {method} is not supported")
+        if method not in self.allowed_state_changing_methods:
+            raise RequestBlocked(f"{method} is not allowed by the configured state-changing method policy")
+        if blocked_state_path_keyword(url, self.blocked_state_changing_path_keywords):
+            raise RequestBlocked("state-changing path is blocked by the configured sensitive-path policy")
         scanner_authorized = bool(
             contract is not None and contract.state_changing_possible and method in contract.allowed_methods
         )

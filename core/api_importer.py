@@ -25,6 +25,7 @@ class EndpointSpec:
     parameters: List[str] = field(default_factory=list)
     request_body: Dict[str, Any] = field(default_factory=dict)
     tags: List[str] = field(default_factory=list)
+    host: str = ""
 
 
 def import_api_specs(paths: Iterable[str]) -> List[EndpointSpec]:
@@ -58,6 +59,7 @@ def endpoint_dicts(endpoints: Iterable[EndpointSpec]) -> List[Dict[str, Any]]:
             "auth_required": endpoint.auth_required,
             "parameters": endpoint.parameters,
             "tags": endpoint.tags,
+            "host": endpoint.host,
         }
         for endpoint in endpoints or []
     ]
@@ -82,6 +84,7 @@ def _import_one(path: Path) -> List[EndpointSpec]:
 def _parse_openapi(data, source):
     endpoints = []
     global_security = bool(data.get("security"))
+    host = _openapi_host(data)
     for path, path_item in (data.get("paths") or {}).items():
         if not isinstance(path_item, dict):
             continue
@@ -102,6 +105,7 @@ def _parse_openapi(data, source):
                     parameters=sorted(set(params)),
                     request_body=operation.get("requestBody") or {},
                     tags=[str(tag) for tag in operation.get("tags") or []],
+                    host=host,
                 )
             )
     return endpoints
@@ -132,6 +136,7 @@ def _parse_postman(data, source):
                     parameters=_postman_query_names(request.get("url")),
                     request_body=request.get("body") or {},
                     tags=[str(item.get("name") or "")],
+                    host=_url_host(request.get("url")),
                 )
             )
 
@@ -156,6 +161,7 @@ def _parse_har(data, source):
                     auth_required=_headers_have_auth(request.get("headers") or []),
                     parameters=sorted(set(query_names)),
                     request_body=request.get("postData") or {},
+                    host=(urlparse(str(url)).hostname or "").lower(),
                 )
             )
     return endpoints
@@ -167,7 +173,14 @@ def _parse_burp_export(text, source):
         method, target = match.groups()
         parsed = urlparse(target)
         path = parsed.path if parsed.scheme else target
-        endpoints.append(EndpointSpec(method=method, path=path or "/", source=source))
+        endpoints.append(
+            EndpointSpec(
+                method=method,
+                path=path or "/",
+                source=source,
+                host=(parsed.hostname or "").lower(),
+            )
+        )
     return endpoints
 
 
@@ -195,6 +208,22 @@ def _postman_query_names(url_data):
         if raw:
             names.extend(key for key, _value in parse_qsl(urlparse(str(raw)).query, keep_blank_values=True))
     return sorted({str(name) for name in names if name})
+
+
+def _url_host(url_data):
+    raw = url_data if isinstance(url_data, str) else (url_data or {}).get("raw")
+    if not raw or "{{" in str(raw):
+        return ""
+    return (urlparse(str(raw)).hostname or "").lower()
+
+
+def _openapi_host(data):
+    for server in data.get("servers") or []:
+        if isinstance(server, dict) and server.get("url") and "{" not in str(server["url"]):
+            host = urlparse(str(server["url"])).hostname
+            if host:
+                return host.lower()
+    return str(data.get("host") or "").lower().rstrip(".")
 
 
 def _safe_url_path(url: str, additional_query_names=None) -> str:

@@ -32,6 +32,10 @@ Acceptance criteria met:
 
 Problem: the XSS scanner has optional unauthenticated browser verification, but WebTester has no canonical authenticated navigation service.
 
+Current GUI status: Advanced mode truthfully exposes the existing isolated XSS
+browser-verification switch when Playwright is installed. It does not call that
+capability an authenticated crawl; the navigation service below remains open.
+
 Acceptance criteria:
 
 - package Playwright behind a `browser` optional dependency extra;
@@ -58,18 +62,24 @@ Acceptance criteria:
 - add automation IDs for target/profile partitions without exposing target secrets;
 - validate generated output against the SARIF 2.1.0 schema in tests.
 
-## Open issue P2-03: optional SQLite scan history
+## Open issue P2-03: complete SQLite scan-history lifecycle
 
-Problem: report diff works from explicit JSON files, but there is no local history database.
+Status: SQLite schema v2 supports optional UI job history, bounded redacted
+events, typed scanner outcomes/runtime counters, report paths, foreign keys,
+WAL readers, interrupted-job recovery, stored canonical export links, and
+read-only stable-fingerprint diff. A normal CLI scan still creates no database.
+Retention, corruption recovery, migration fixtures, and richer persisted
+finding indexes remain open.
 
 Acceptance criteria:
 
-- remain disabled by default and create no database during a normal scan;
-- store schema version, scan identity, stable fingerprints, lifecycle state, and bounded redacted evidence only;
+- preserve the current property that normal CLI scans create no database;
+- extend schema v1 with stable finding fingerprints and report schema identity;
 - never store raw tokens, cookies, authorization headers, signed query values, request bodies, or full response bodies;
 - use migrations, foreign keys, transactions, retention controls, and safe concurrent-reader behavior;
-- support listing scans, exporting a versioned JSON report, and diffing two stored scans;
-- keep the database path ignored by Git;
+- preserve current listing, versioned report export, and two-scan diff behavior;
+- keep the default database outside the repository and ignore any configured
+  in-repository history databases;
 - add migration, retention, corruption, concurrent-access, and secret-redaction tests.
 
 ## Open issue P2-04: scanner plugin distribution mechanism
